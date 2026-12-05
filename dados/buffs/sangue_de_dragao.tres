@@ -6,6 +6,6 @@
 script = ExtResource("1_buff")
 nome = "Sangue de Dragão"
 raridade = "Epica"
-descricao = "Grande resistência a fogo - +35%"
+descricao = "Grande resistência a fogo - +12%"
 id_efeito = "resist_fogo"
-valor = 35
+valor = 12

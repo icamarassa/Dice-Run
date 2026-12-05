@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "postura_prolongada"
+nome = "Postura Prolongada"
+descricao = "A Postura de Ferro dura +1 jogada. (Guerreiro)"
+id_efeito = "postura_duracao"
+valor = 1.0
+nivel_max = 1
+custo_base = 120
+custo_por_nivel = 0
+classe = "cavaleiro"
+requisito_id = "postura_firme"
+requisito_nivel = 1

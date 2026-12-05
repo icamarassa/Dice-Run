@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "recarga_rapida"
+nome = "Recarga Rápida"
+descricao = "A Postura de Ferro recarrega 2 casas mais rápido, por nível. (Guerreiro)"
+id_efeito = "postura_recarga"
+valor = 2.0
+nivel_max = 3
+custo_base = 55
+custo_por_nivel = 45
+classe = "cavaleiro"
+requisito_id = "postura_dupla"
+requisito_nivel = 1

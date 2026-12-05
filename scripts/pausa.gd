@@ -71,7 +71,7 @@ func _botao(texto: String, principal := false, tamanho := Vector2(360, 56)) -> B
 func _mostrar_principal() -> void:
 	var c := _limpar()
 	c.add_child(Estilo.novo_label("PAUSADO", 64, Color(1.0, 0.85, 0.3), false))
-	c.add_child(Estilo.novo_label("Ouro desta partida: %d" % ouro_em_jogo, 22, Color(0.85, 0.85, 0.92), false))
+	c.add_child(Estilo.novo_label("Ouro desta partida: %s" % Moedas.formatar(ouro_em_jogo), 22, Color(0.85, 0.85, 0.92), false))
 
 	var voltar := _botao("CONTINUAR", true, Vector2(360, 64))
 	voltar.pressed.connect(func(): continuar.emit())
@@ -99,7 +99,7 @@ func _mostrar_confirmacao(fechar_o_jogo: bool) -> void:
 
 	c.add_child(Estilo.novo_label("Tem certeza?", 56, Color(0.95, 0.4, 0.35), false))
 	c.add_child(Estilo.novo_label("A partida será encerrada.", 24, Color.WHITE, false))
-	c.add_child(Estilo.novo_label("Você leva %d de ouro e perde %d." % [levado, perdido], 24, Color(1.0, 0.85, 0.3), false))
+	c.add_child(Estilo.novo_label("Você leva %s e perde %s." % [Moedas.formatar(levado), Moedas.formatar(perdido)], 24, Color(1.0, 0.85, 0.3), false))
 
 	var sim := _botao("SIM, SAIR DA PARTIDA", true, Vector2(380, 60))
 	if fechar_o_jogo:

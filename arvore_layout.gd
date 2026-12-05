@@ -26,17 +26,24 @@ const NOS := {
 	"postura_firme":      {"c": 0, "l": 1, "pai": "postura_dupla", "nivel_pai": 1},
 	"armadura_de_placas": {"c": 2, "l": 1, "pai": "postura_dupla", "nivel_pai": 1},
 	"retomar_o_folego":   {"c": 0, "l": 2, "pai": "postura_firme", "nivel_pai": 1},
+	"recarga_rapida":     {"c": 3, "l": 1, "pai": "postura_dupla", "nivel_pai": 1},
+	"postura_prolongada": {"c": 1, "l": 2, "pai": "postura_firme", "nivel_pai": 1},
+	"estilo_defesa":      {"c": 2, "l": 2, "pai": "armadura_de_placas", "nivel_pai": 1},
 	# ---- Ladino ----
 	"passo_longo":        {"c": 1, "l": 0, "pai": "", "nivel_pai": 1},
 	"folego_extra":       {"c": 0, "l": 1, "pai": "passo_longo", "nivel_pai": 1},
 	"evasao":             {"c": 2, "l": 1, "pai": "passo_longo", "nivel_pai": 1},
 	"dado_afiado":        {"c": 0, "l": 2, "pai": "folego_extra", "nivel_pai": 1},
 	"esquiva_sobrenatural": {"c": 2, "l": 2, "pai": "evasao", "nivel_pai": 2},
+	"bolsos_fundos":      {"c": 3, "l": 1, "pai": "passo_longo", "nivel_pai": 1},
+	"escapista":          {"c": 3, "l": 2, "pai": "bolsos_fundos", "nivel_pai": 1},
 	# ---- Sacerdote ----
 	"prece_maior":        {"c": 1, "l": 0, "pai": "", "nivel_pai": 1},
 	"segunda_prece":      {"c": 0, "l": 1, "pai": "prece_maior", "nivel_pai": 1},
 	"escudo_da_fe":       {"c": 1, "l": 1, "pai": "prece_maior", "nivel_pai": 2},
 	"bencao_elemental":   {"c": 2, "l": 1, "pai": "prece_maior", "nivel_pai": 2},
+	"aura_sagrada":       {"c": 3, "l": 1, "pai": "prece_maior", "nivel_pai": 1},
+	"cura_divina":        {"c": 0, "l": 2, "pai": "segunda_prece", "nivel_pai": 1},
 }
 
 # efeito -> [ícone, cor]
@@ -63,6 +70,9 @@ const ESTILO_POR_EFEITO := {
 	"evasao": ["seta", Color(0.5, 0.95, 0.6)],
 	"esquiva_sobrenatural": ["escudo", Color(0.5, 0.95, 0.6)],
 	"escudo_da_fe": ["escudo", Color(1.0, 0.9, 0.5)],
+	"postura_recarga": ["escudo", Color(0.6, 0.8, 1.0)],
+	"postura_duracao": ["escudo", Color(0.5, 0.7, 0.95)],
+	"postura_armadura": ["escudo", Color(0.7, 0.8, 0.9)],
 }
 
 

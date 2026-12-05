@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "cura_divina"
+nome = "Cura Divina"
+descricao = "Curas vindas de buffs curam +2 PV por nível. (Clérigo: Disciple of Life)"
+id_efeito = "bonus_cura"
+valor = 2.0
+nivel_max = 2
+custo_base = 60
+custo_por_nivel = 50
+classe = "sacerdote"
+requisito_id = "segunda_prece"
+requisito_nivel = 1

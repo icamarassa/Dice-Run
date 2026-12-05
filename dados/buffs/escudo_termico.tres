@@ -6,6 +6,6 @@
 script = ExtResource("1_buff")
 nome = "Escudo Térmico"
 raridade = "Rara"
-descricao = "Aumenta a Resistência a Fogo em 25%"
+descricao = "Aumenta a Resistência a Fogo em 5%"
 id_efeito = "resist_fogo"
-valor = 25
+valor = 5

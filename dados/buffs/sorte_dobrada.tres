@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("1_7pmcy")
 nome = "Sorte Dobrada"
+raridade = "Rara"
 descricao = "+1 casa se repetir o número"
 id_efeito = "bonus_repetido"
 metadata/_custom_type_script = "uid://bojuqkqv6tqib"

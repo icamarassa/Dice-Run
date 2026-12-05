@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_buff")
-nome = "Casca Ignífuga"
-descricao = "Aumenta a Resistência a Fogo em 15%"
+nome = "Revestimento contra queimaduras"
+descricao = "Aumenta a Resistência a Fogo em 3%"
 id_efeito = "resist_fogo"
-valor = 15
+valor = 3

@@ -99,7 +99,7 @@ func _limpar() -> VBoxContainer:
 	centro.add_child(coluna)
 	coluna.create_tween().tween_property(coluna, "modulate:a", 1.0, 0.2)
 
-	label_ouro.text = "Ouro: %d" % Salvamento.ouro
+	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
 	return coluna
 
 
@@ -137,7 +137,7 @@ func _piscar_ouro() -> void:
 
 func _mostrar_principal() -> void:
 	var c := _limpar()
-	c.add_child(Estilo.novo_label("JOGO DE DADOS", 84, COR_OURO, false))
+	c.add_child(Estilo.novo_label("DICE RUN", 84, COR_OURO, false))
 	c.add_child(Estilo.novo_label("Role. Escolha. Sobreviva.", 26, Color(0.8, 0.8, 0.92), false))
 	c.add_child(_espaco(24))
 
@@ -228,7 +228,7 @@ func _card_classe(classe: ClasseJogador) -> Button:
 	if liberada:
 		caixa.add_child(Estilo.novo_label("SELECIONAR", 22, COR_OURO, false))
 	else:
-		caixa.add_child(Estilo.novo_label("BLOQUEADA\nDesbloquear: %d ouro" % classe.custo_desbloqueio, 18, Color(0.85, 0.85, 0.9), false))
+		caixa.add_child(Estilo.novo_label("BLOQUEADA\nDesbloquear: %s" % Moedas.formatar(Moedas.em_cobre(classe.custo_desbloqueio)), 18, Color(0.85, 0.85, 0.9), false))
 	return card
 
 
@@ -269,7 +269,7 @@ func _mostrar_melhorias() -> void:
 	c.add_child(moldura)
 
 	arvore = ArvoreMelhorias.new()
-	arvore.custom_minimum_size = Vector2(1020, 430)
+	arvore.custom_minimum_size = Vector2(1020, 360)
 	arvore.hover_mudou.connect(_on_hover_arvore)
 	arvore.compra_realizada.connect(_on_compra_realizada)
 	moldura.add_child(arvore)
@@ -296,9 +296,9 @@ func _on_hover_arvore(m: Melhoria, area: Rect2) -> void:
 	else:
 		var custo := Salvamento.custo_melhoria(m)
 		if Salvamento.ouro >= custo:
-			rodape = "Custo: %d ouro\nClique para comprar" % custo
+			rodape = "Custo: %s\nClique para comprar" % Moedas.formatar(custo)
 		else:
-			rodape = "Custo: %d ouro\nFaltam %d" % [custo, custo - Salvamento.ouro]
+			rodape = "Custo: %s\nFaltam %s" % [Moedas.formatar(custo), Moedas.formatar(custo - Salvamento.ouro)]
 			cor_rodape = Color(1.0, 0.55, 0.45)
 
 	# Dica do que vem a seguir (sem estragar a surpresa)
@@ -322,7 +322,7 @@ func _nivel_que_revela(m: Melhoria) -> int:
 
 
 func _on_compra_realizada(_m: Melhoria) -> void:
-	label_ouro.text = "Ouro: %d" % Salvamento.ouro
+	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
 
 
 func _adicionar_aba(abas: HBoxContainer, texto: String, id_classe: String) -> void:
@@ -504,11 +504,11 @@ func _on_dificuldade(valor: float, rotulo: Label) -> void:
 
 
 func _on_dar_ouro() -> void:
-	Salvamento.ouro += 500
+	Salvamento.ouro += Moedas.em_cobre(500)
 	Salvamento.salvar()
-	label_ouro.text = "Ouro: %d" % Salvamento.ouro
+	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
 
 
 func _on_apagar_progresso() -> void:
 	Salvamento.resetar_progresso()
-	label_ouro.text = "Ouro: %d" % Salvamento.ouro
+	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)

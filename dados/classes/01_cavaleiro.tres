@@ -18,6 +18,6 @@ passiva = ""
 passiva_descricao = "Sem truques: simples e confiável."
 id_habilidade = "postura_ferro"
 nome_habilidade = "Postura de Ferro"
-descricao_habilidade = "Bloqueia o próximo golpe sofrido."
+descricao_habilidade = "Por 2 jogadas, bloqueia o dano direto das armadilhas. Recarrega a cada 14 casas."
 usos_habilidade = 1
 custo_desbloqueio = 0

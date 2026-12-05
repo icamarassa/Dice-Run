@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "bolsos_fundos"
+nome = "Bolsos Fundos"
+descricao = "+12% de ouro encontrado por nível. (Ladino: Mãos de Ladrão)"
+id_efeito = "bonus_ouro"
+valor = 12.0
+nivel_max = 2
+custo_base = 50
+custo_por_nivel = 40
+classe = "ladino"
+requisito_id = "passo_longo"
+requisito_nivel = 1

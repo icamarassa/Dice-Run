@@ -6,6 +6,6 @@
 script = ExtResource("1_buff")
 nome = "Trevo de Quatro Folhas"
 raridade = "Rara"
-descricao = "Mais 15% de chance de cartas raras"
+descricao = "Mais 10% de chance para raras, 2% para épicas, 1% para lendárias"
 id_efeito = "sorte"
 valor = 15

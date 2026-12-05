@@ -7,10 +7,10 @@ const ARQUIVO := "user://salvamento.cfg"
 const PASTA_CLASSES := "res://dados/classes/"
 const PASTA_MELHORIAS := "res://dados/melhorias/"
 const RESOLUCOES: Array[Vector2i] = [
-	Vector2i(1152, 648), Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)
+	Vector2i(1152, 648), Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)
 ]
 
-static var ouro := 0
+static var ouro := 0                           # em PEÇAS DE COBRE (veja moedas.gd)
 static var melhorias := {}                       # id da melhoria -> nível comprado
 static var classes_desbloqueadas := ["cavaleiro"]
 static var classe_atual := "cavaleiro"
@@ -39,6 +39,9 @@ static func carregar() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(ARQUIVO) == OK:
 		ouro = int(cfg.get_value("progresso", "ouro", 0))
+		var versao := int(cfg.get_value("progresso", "versao_dados", 1))
+		if versao < 2:
+			ouro *= Moedas.COBRE_POR_OURO      # saves antigos guardavam peças de ouro
 		melhorias = cfg.get_value("progresso", "melhorias", {})
 		classes_desbloqueadas = cfg.get_value("progresso", "classes", ["cavaleiro"])
 		classe_atual = str(cfg.get_value("progresso", "classe_atual", "cavaleiro"))
@@ -56,6 +59,7 @@ static func carregar() -> void:
 static func salvar() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("progresso", "ouro", ouro)
+	cfg.set_value("progresso", "versao_dados", 2)
 	cfg.set_value("progresso", "melhorias", melhorias)
 	cfg.set_value("progresso", "classes", classes_desbloqueadas)
 	cfg.set_value("progresso", "classe_atual", classe_atual)
@@ -83,24 +87,29 @@ static func resetar_progresso() -> void:
 
 
 static func aplicar_opcoes() -> void:
-	# O jogo inteiro é desenhado numa área de 1152x648; o Godot escala para qualquer janela
 	var arvore := Engine.get_main_loop() as SceneTree
-	if arvore:
-		var raiz := arvore.root
-		raiz.content_scale_size = Vector2i(1152, 648)
-		raiz.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-		raiz.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	if arvore == null:
+		return
+	var janela := arvore.root
+
+	# O jogo é desenhado numa área de 1152x648; o Godot escala para qualquer janela
+	janela.content_scale_size = Vector2i(1152, 648)
+	janela.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	janela.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 
 	if tela_cheia:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		janela.mode = Window.MODE_FULLSCREEN
 	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		janela.mode = Window.MODE_WINDOWED
+		# A janela nunca passa da área útil da tela (sem a barra de tarefas e o título)
+		var util := DisplayServer.screen_get_usable_rect()
 		var tamanho: Vector2i = RESOLUCOES[indice_resolucao]
-		DisplayServer.window_set_size(tamanho)
-		# Centraliza a janela na tela
-		var tela := DisplayServer.screen_get_size()
-		var folga := ((tela - tamanho) / 2).max(Vector2i.ZERO)
-		DisplayServer.window_set_position(DisplayServer.screen_get_position() + folga)
+		tamanho = Vector2i(mini(tamanho.x, util.size.x - 16), mini(tamanho.y, util.size.y - 60))
+		var posicao := util.position + ((util.size - tamanho) / 2).max(Vector2i.ZERO)
+		# O tamanho é aplicado no quadro seguinte, depois que o modo de janela termina de trocar
+		janela.call_deferred("set_size", tamanho)
+		janela.call_deferred("set_position", posicao)
+
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 
 
@@ -156,9 +165,9 @@ static func classe_desbloqueada(id: String) -> bool:
 
 
 static func desbloquear_classe(c: ClasseJogador) -> bool:
-	if classe_desbloqueada(c.id) or ouro < c.custo_desbloqueio:
+	if classe_desbloqueada(c.id) or ouro < Moedas.em_cobre(c.custo_desbloqueio):
 		return false
-	ouro -= c.custo_desbloqueio
+	ouro -= Moedas.em_cobre(c.custo_desbloqueio)
 	classes_desbloqueadas.append(c.id)
 	salvar()
 	return true
@@ -171,7 +180,7 @@ static func nivel_melhoria(id: String) -> int:
 
 
 static func custo_melhoria(m: Melhoria) -> int:
-	return m.custo_base + m.custo_por_nivel * nivel_melhoria(m.id)
+	return Moedas.em_cobre(m.custo_base + m.custo_por_nivel * nivel_melhoria(m.id))
 
 
 # A melhoria "pai" precisa estar no nível exigido (a árvore vem de arvore_layout.gd)

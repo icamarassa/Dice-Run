@@ -6,7 +6,7 @@
 script = ExtResource("1_melhoria")
 id = "acrobacia"
 nome = "Acrobacia"
-descricao = "O alçapão te derruba 1 casa a menos. (Perícia de Destreza)"
+descricao = "O alçapão te derruba 20% menos. (Perícia de Destreza)"
 id_efeito = "queda_menos"
 valor = 1.0
 nivel_max = 1

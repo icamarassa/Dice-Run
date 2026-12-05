@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "estilo_defesa"
+nome = "Estilo de Luta: Defesa"
+descricao = "Enquanto a Postura de Ferro estiver ativa, você ganha +3 de armadura por nível. (Guerreiro: Fighting Style)"
+id_efeito = "postura_armadura"
+valor = 3.0
+nivel_max = 2
+custo_base = 70
+custo_por_nivel = 60
+classe = "cavaleiro"
+requisito_id = "armadura_de_placas"
+requisito_nivel = 1

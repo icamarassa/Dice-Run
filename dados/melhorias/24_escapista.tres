@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Melhoria" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/melhoria.gd" id="1_melhoria"]
+
+[resource]
+script = ExtResource("1_melhoria")
+id = "escapista"
+nome = "Escapista"
+descricao = "O alçapão te derruba 20% menos. (Ladino: Escapismo)"
+id_efeito = "queda_menos"
+valor = 1.0
+nivel_max = 1
+custo_base = 100
+custo_por_nivel = 0
+classe = "ladino"
+requisito_id = "bolsos_fundos"
+requisito_nivel = 1

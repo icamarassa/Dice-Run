@@ -6,6 +6,6 @@
 script = ExtResource("1_buff")
 nome = "Pele Encantada"
 raridade = "Epica"
-descricao = "Resistência a veneno e fogo - +25%"
+descricao = "Resistência a veneno e fogo - +8%"
 id_efeito = "resist_elemental"
-valor = 25
+valor = 8

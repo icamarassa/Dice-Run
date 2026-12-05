@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="Buff" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/buff.gd" id="1_buff"]
+
+[resource]
+script = ExtResource("1_buff")
+nome = "Dádiva da Fortuna"
+raridade = "Lendaria"
+descricao = "Mais chance de cartas lendárias"
+id_efeito = "sorte_lendaria"
+valor = 3
+unico = false

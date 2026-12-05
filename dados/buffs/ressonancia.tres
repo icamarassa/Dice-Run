@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1_jaxbx")
 nome = "Ressonância"
-raridade = "Rara"
+raridade = "Epica"
 descricao = "+2 casas se repetir o número"
 id_efeito = "bonus_repetido"
 valor = 2

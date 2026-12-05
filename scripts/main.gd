@@ -21,7 +21,7 @@ const DANO_PCT_BASE := 0.31          # os golpes também tiram uma % da vida má
 const DANO_PCT_POR_NIVEL := 0.028    # ...que sobe 2,8 pontos percentuais por nível
 const CURA_POR_NIVEL := 0.5          # o curativo melhora 0,5 PV por nível
 
-const CASAS_PARA_REGEN := 4
+const CASAS_PARA_REGEN := 5
 const REGEN_MAX := 2                 # a regeneração nunca passa de +2
 const REGEN_BASE_POR_NIVEL := 3.0    # e cura no máximo isto (+0,3 por nível) a cada nível
 const REGEN_EXTRA_POR_NIVEL := 0.3
@@ -34,9 +34,20 @@ const OURO_BAU_POR_NIVEL := 3
 const OURO_POR_NIVEL_FINAL := 6      # bônus ao fim da partida, por nível alcançado
 const OURO_VITORIA := 150            # bônus por zerar o jogo
 
+# ---------- Baú ----------
+const PESO_BAU := {"cobre": 40.0, "prata": 30.0, "ouro": 15.0, "item": 10.0}
+const PESO_MIMICO_BASE := 4.0         # a chance de mímico sobe com o nível
+const PESO_MIMICO_POR_NIVEL := 0.25
+# Quanto vale, em peças de ouro (por enquanto), cada raridade de item
+const VALOR_ITEM_GP := {"Comum": 1.0, "Rara": 2.5, "Epica": 6.0, "Lendaria": 15.0}
+
 # ---------- Fim do jogo ----------
 const NIVEL_MAXIMO := 30
-const TOTAL_CASAS_MAX := 27          # o tabuleiro para de crescer aqui (senão o nível 30 teria 73 casas)
+# O tamanho do tabuleiro acompanha o seu dado: sempre cerca de "TURNOS" jogadas por nível,
+# então dado grande não encurta a fase (as últimas fases continuam tensas).
+const TURNOS_BASE_NIVEL := 7
+const TOTAL_CASAS_MIN := 15
+const TOTAL_CASAS_MAX := 140
 
 # ---------- Geração do tabuleiro ----------
 # O número de casas de cada tipo é FIXO por nível (em vez de sorteado casa a casa),
@@ -54,10 +65,17 @@ const MULT_FOGO := 1.5               # o fogo bate mais forte que os espinhos
 const FOGO_PISO := 0.20              # ...e nunca tira menos que 20% da vida máxima
 const PASSAGEM_ESPINHOS := 0.35      # passando por espinhos: 35% do dano normal
 const VENENO_TURNOS := 4
-const VENENO_TURNOS_MAX := 6
+const VENENO_TURNOS_MAX := 8
 const VENENO_FRACAO := 0.4           # dano do veneno por turno = 40% do dano do nível
 const VENENO_PISO := 0.03            # ...e nunca menos que 3% da vida máxima
-const RECUO_ALCAPAO := 2
+const VENENO_NIVEL_FORTE := 10       # a partir deste nível o veneno pesa mais
+const VENENO_MULT_FORTE := 1.5
+const VENENO_PILHAS_MAX := 10        # cada acúmulo soma +1 de dano por turno
+const QUEIMADURA_TURNOS := 2         # o fogo continua queimando depois do golpe
+const QUEIMADURA_FRACAO := 0.25      # dano da queimadura = 25% do golpe de fogo
+const POSTURA_CASAS_RECARGA := 14    # a Postura de Ferro recarrega a cada 14 casas
+const POSTURA_DURACAO := 2           # e dura 2 jogadas
+const REDUCAO_QUEDA_MAX := 2
 
 # nivel_min: nível em que a armadilha aparece pela primeira vez
 # peso_ini -> peso_fim: a chance dela ser sorteada muda até o nivel_pleno
@@ -165,7 +183,13 @@ var regen_valor := 0
 var regen_orcamento := 0.0           # quanto a regeneração ainda pode curar neste nível
 var escudo_max := 0
 var escudo_cargas := 0
-var escudo_temp := 0                 # bloqueios da Postura de Ferro
+var postura_cargas := 0              # Postura de Ferro (Cavaleiro)
+var postura_max := 0
+var postura_progresso := 0           # casas andadas desde a última recarga
+var postura_recarga := POSTURA_CASAS_RECARGA
+var postura_duracao := POSTURA_DURACAO
+var postura_turnos := 0              # jogadas que ainda faltam com a Postura ativa
+var postura_armadura := 0
 var veneno_turnos := 0
 var veneno_dano := 0
 var lentidao := 0                    # casas a menos na próxima jogada (gelo)
@@ -185,7 +209,15 @@ var meio_escudo_prece := 0           # Escudo da Fé (Sacerdote)
 var ignora_gelo := false
 var reducao_queda := 0
 var renascimentos := 0
-var sorte := 0.0
+var bonus_rara := 0.0                # pontos extras de chance de carta Rara
+var bonus_epica := 0.0
+var bonus_lendaria := 0.0
+var passagem_mult := 1.0             # Ladino: espinhos causam menos dano ao passar
+var veneno_pilhas := 0
+var queimadura_turnos := 0
+var queimadura_dano := 0
+var casa_hover := -1
+var aura: AuraMarcador
 var bonus_descanso := 0
 var opcoes_extra := 0
 var bonus_ouro := 0.0
@@ -211,7 +243,10 @@ var botao_status: BotaoIcone
 var dica_ui: PainelDica
 var label_hp: Label
 var label_nivel: Label
-var label_ouro_hud: Label
+var label_gp: Label                   # moedas no HUD (ouro, prata, cobre)
+var label_sp: Label
+var label_cp: Label
+var camada_efeitos: CanvasLayer
 var dica_rolar: Label
 var painel_status: PanelContainer
 var label_status: Label
@@ -237,6 +272,7 @@ func _ready() -> void:
 	Salvamento.carregar()
 	_esconder_nos_antigos()
 	_criar_fundo()
+	_criar_camada_efeitos()
 	_organizar_interface()
 	_criar_barras()
 	_criar_hud()
@@ -247,6 +283,7 @@ func _ready() -> void:
 
 	_carregar_buffs()
 	_aplicar_classe_e_melhorias()
+	_criar_aura()
 	_criar_botao_habilidade()
 	_montar_nivel()
 	botao_rolar.pressed.connect(_on_botao_rolar_pressed)
@@ -263,6 +300,10 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Passar o mouse sobre uma casa mostra o que ela faz
+	if event is InputEventMouseMotion and not get_tree().paused:
+		_atualizar_dica_casa()
+
 	# F11 alterna tela cheia
 	var tecla := event as InputEventKey
 	if tecla and tecla.pressed and not tecla.echo and tecla.keycode == KEY_F11:
@@ -285,8 +326,93 @@ func _input(event: InputEvent) -> void:
 #  PAUSA
 # ======================================================
 
+# ======================================================
+#  DESCRIÇÃO DAS CASAS (ao passar o mouse)
+# ======================================================
+
+func _atualizar_dica_casa() -> void:
+	if get_tree().paused or escolha_ativa or jogo_terminou:
+		_esconder_dica_casa()
+		return
+
+	var pos := get_global_mouse_position()          # coordenadas do mundo (com a câmera)
+	var passo := TAMANHO_CASA + ESPACO
+	var relativo := pos.x - ORIGEM.x
+	var indice := floori(relativo / passo)
+	var dentro := relativo >= 0.0 and fmod(relativo, passo) <= TAMANHO_CASA \
+		and pos.y >= ORIGEM.y and pos.y <= ORIGEM.y + TAMANHO_CASA \
+		and indice >= 0 and indice < tipos_casas.size()
+	if not dentro:
+		_esconder_dica_casa()
+		return
+	if indice == casa_hover:
+		return
+
+	casa_hover = indice
+	var info := _descricao_casa(tipos_casas[indice])
+	var canto := get_canvas_transform() * Vector2(ORIGEM.x + indice * passo, ORIGEM.y)
+	dica_ui.mostrar(info[0], info[1], info[2], info[3], COR_OURO, Rect2(canto, Vector2(TAMANHO_CASA, TAMANHO_CASA)))
+
+
+func _esconder_dica_casa() -> void:
+	if casa_hover != -1:
+		casa_hover = -1
+		dica_ui.esconder()
+
+
+# Devolve [título, texto, rodapé, cor]
+func _descricao_casa(tipo: int) -> Array:
+	var dn := _dano_do_nivel()
+	match tipo:
+		TipoCasa.BUFF:
+			var c := _chances_raridade()
+			var rodape := "Comum %d%%  •  Rara %d%%\nÉpica %d%%  •  Lendária %d%%" % [
+				roundi(c["Comum"]), roundi(c["Rara"]), roundi(c["Epica"]), roundi(c["Lendaria"])]
+			return ["Casa de melhoria", "Escolha 1 entre %d melhorias." % mini(3 + opcoes_extra, 4), rodape, Color(0.4, 0.9, 0.5)]
+
+		TipoCasa.BAU:
+			var partes_bau: PackedStringArray = []
+			for premio in _premios_do_bau():
+				partes_bau.append("%s %d%%" % [premio["nome"], roundi(float(premio["chance"]))])
+			var media := Moedas.formatar(roundi(_valor_base_bau() * (1.0 + bonus_ouro)))
+			return ["Baú", "Roleta de prêmios:\n" + "  •  ".join(partes_bau) + "\nValor médio: cerca de %s." % media,
+				"Cuidado: pode ser um mímico!", CASAS_ESPECIAIS[TipoCasa.BAU]["cor"]]
+
+		TipoCasa.ESPINHOS:
+			var pouso := _dano_reduzido(dn, "fisico")
+			var passar := 0
+			if not ignora_passagem:
+				passar = _dano_reduzido(maxi(int(dn * PASSAGEM_ESPINHOS * passagem_mult), 1), "fisico")
+			return ["Espinhos", "Ao pousar: %d de dano físico (já com a sua armadura).\nAo só passar por cima: %d." % [pouso, passar],
+				"A Postura de Ferro e os escudos bloqueiam o pouso.", ARMADILHAS[TipoCasa.ESPINHOS]["cor"]]
+
+		TipoCasa.VENENO:
+			var tique := _dano_reduzido(_veneno_tick(_dano_veneno_base(), 1), "veneno")
+			var turnos := maxi(ceili(VENENO_TURNOS * (1.0 - resist_veneno)) - veneno_menos, 1)
+			return ["Veneno", "Envenena por %d turnos: %d de dano por turno, e +1 a cada acúmulo.\nEnquanto envenenado, você não regenera." % [turnos, tique],
+				"Escudos não protegem contra o veneno.", ARMADILHAS[TipoCasa.VENENO]["cor"]]
+
+		TipoCasa.FOGO:
+			var golpe := _dano_reduzido(_dano_fogo(), "fogo")
+			var queima := _dano_reduzido(maxi(roundi(_dano_fogo() * QUEIMADURA_FRACAO), 1), "fogo")
+			return ["Fogo", "Ao pousar: %d de dano de fogo (com a sua resistência).\nDepois queima: %d por turno, por %d turnos." % [golpe, queima, QUEIMADURA_TURNOS],
+				"A Postura bloqueia o golpe, mas não a queimadura.", ARMADILHAS[TipoCasa.FOGO]["cor"]]
+
+		TipoCasa.ALCAPAO:
+			return ["Alçapão", "Você cai %d casas, e se cair em outra armadilha, ela também te atinge." % _recuo_efetivo(),
+				"A queda aumenta nos níveis 10 e 20.", ARMADILHAS[TipoCasa.ALCAPAO]["cor"]]
+
+		TipoCasa.GELO:
+			if ignora_gelo:
+				return ["Gelo", "Seus calçados térmicos te protegem.", "", ARMADILHAS[TipoCasa.GELO]["cor"]]
+			return ["Gelo", "Sua próxima jogada anda %d casas a menos." % _lentidao_do_nivel(),
+				"O atraso aumenta nos níveis 5, 10, 15 e 20.", ARMADILHAS[TipoCasa.GELO]["cor"]]
+
+	return ["Casa segura", "Nada acontece aqui.", "", Color(0.75, 0.7, 0.9)]
+
+
 func _calcular_ouro_total() -> int:
-	var ouro_nivel := roundi((nivel - 1) * OURO_POR_NIVEL_FINAL * (1.0 + bonus_ouro))
+	var ouro_nivel := roundi((nivel - 1) * OURO_POR_NIVEL_FINAL * Moedas.COBRE_POR_OURO * (1.0 + bonus_ouro))
 	return ouro_run + ouro_nivel
 
 
@@ -354,7 +480,9 @@ func _aplicar_classe_e_melhorias() -> void:
 				"esquiva":
 					esquiva = 0.40
 				"sorte":
-					sorte += 0.05
+					_somar_sorte(2.0)
+				"pes_meio":
+					passagem_mult = 0.5
 				"gelo":
 					ignora_gelo = true
 
@@ -369,7 +497,7 @@ func _aplicar_classe_e_melhorias() -> void:
 	resist_fogo = _somar_resist(resist_fogo, elemental)
 
 	dado.rerrola_ate += int(Salvamento.efeito_total("rerrola_inicial", id))
-	sorte += Salvamento.efeito_total("sorte_inicial", id) / 100.0
+	_somar_sorte(Salvamento.efeito_total("sorte_inicial", id))
 	bonus_descanso += int(Salvamento.efeito_total("descanso_inicial", id))
 	opcoes_extra += int(Salvamento.efeito_total("opcoes_extra_inicial", id))
 	bonus_ouro = Salvamento.efeito_total("bonus_ouro", id) / 100.0
@@ -377,10 +505,18 @@ func _aplicar_classe_e_melhorias() -> void:
 	hab_forca = int(Salvamento.efeito_total("habilidade_forca", id))
 	hab_usos = hab_usos_max
 
+	# Postura de Ferro: funciona por cargas que recarregam com as casas andadas
+	if classe and classe.id_habilidade == "postura_ferro":
+		postura_max = 1 + int(Salvamento.efeito_total("habilidade_usos", id))
+		postura_cargas = postura_max
+		postura_recarga = maxi(POSTURA_CASAS_RECARGA - int(Salvamento.efeito_total("postura_recarga", id)), 6)
+		postura_duracao = POSTURA_DURACAO + int(Salvamento.efeito_total("postura_duracao", id))
+		postura_armadura = int(Salvamento.efeito_total("postura_armadura", id))
+
 	# Melhorias permanentes inspiradas em D&D
 	bonus_cura = int(Salvamento.efeito_total("bonus_cura", id))
 	veneno_menos = int(Salvamento.efeito_total("veneno_menos_turnos", id))
-	reducao_queda = mini(reducao_queda + int(Salvamento.efeito_total("queda_menos", id)), RECUO_ALCAPAO - 1)
+	reducao_queda = mini(reducao_queda + int(Salvamento.efeito_total("queda_menos", id)), REDUCAO_QUEDA_MAX)
 	descanso_pct_bonus = Salvamento.efeito_total("descanso_pct_extra", id) / 100.0
 	hp_a_cada_3 = int(Salvamento.efeito_total("vida_a_cada_3_niveis", id))
 	folego_pct = Salvamento.efeito_total("segundo_folego", id) / 100.0
@@ -394,6 +530,13 @@ func _aplicar_classe_e_melhorias() -> void:
 # ======================================================
 #  HABILIDADE ATIVA
 # ======================================================
+
+func _criar_aura() -> void:
+	aura = AuraMarcador.new()
+	aura.position = marcador.size / 2.0
+	marcador.add_child(aura)
+	marcador.pivot_offset = Vector2(marcador.size.x / 2.0, marcador.size.y)    # amassa a partir do chão
+
 
 func _criar_botao_habilidade() -> void:
 	botao_habilidade = BotaoIcone.new()
@@ -425,14 +568,20 @@ func _atualizar_botao_habilidade() -> void:
 	if botao_habilidade == null or classe_jogador == null:
 		return
 	var bloqueada := ocupado or jogo_terminou or escolha_ativa
-	botao_habilidade.atualizar(bloqueada or hab_usos <= 0, hab_usos, hab_usos > 0 and not bloqueada)
+	if classe_jogador.id_habilidade == "postura_ferro":
+		var pode := postura_cargas > 0 and postura_turnos <= 0 and not bloqueada
+		botao_habilidade.atualizar(not pode, postura_cargas, pode)
+	else:
+		botao_habilidade.atualizar(bloqueada or hab_usos <= 0, hab_usos, hab_usos > 0 and not bloqueada)
 
 
 # Descrição da habilidade com os números já ajustados pelas melhorias
 func _descricao_habilidade() -> String:
 	match classe_jogador.id_habilidade:
 		"postura_ferro":
-			var texto_postura := "Bloqueia o próximo golpe sofrido."
+			var texto_postura := "Por %d jogadas, bloqueia o dano direto das armadilhas (veneno e queimadura continuam)." % postura_duracao
+			if postura_armadura > 0:
+				texto_postura += " +%d de armadura enquanto ativa." % postura_armadura
 			if hab_forca > 0:
 				texto_postura += " Ao bloquear, você recupera %d PV." % (2 * hab_forca)
 			return texto_postura
@@ -450,8 +599,14 @@ func _on_dica_habilidade(mostrar: bool, no: Control) -> void:
 	if not mostrar:
 		dica_ui.esconder()
 		return
-	dica_ui.mostrar(classe_jogador.nome_habilidade, _descricao_habilidade(),
-		"Usos neste nível: %d / %d" % [hab_usos, hab_usos_max],
+	var rodape := "Usos neste nível: %d / %d" % [hab_usos, hab_usos_max]
+	if classe_jogador.id_habilidade == "postura_ferro":
+		rodape = "Cargas: %d / %d" % [postura_cargas, postura_max]
+		if postura_cargas < postura_max:
+			rodape += "   (próxima em %d casas)" % (postura_recarga - postura_progresso)
+		if postura_turnos > 0:
+			rodape += "\nATIVA por mais %d jogada(s)" % postura_turnos
+	dica_ui.mostrar(classe_jogador.nome_habilidade, _descricao_habilidade(), rodape,
 		botao_habilidade.cor, COR_OURO, no.get_global_rect())
 
 
@@ -463,15 +618,40 @@ func _on_dica_status(mostrar: bool, no: Control) -> void:
 		"Clique (ou Tab) para abrir a lista", Color.WHITE, COR_OURO, no.get_global_rect())
 
 
+func _usar_postura() -> void:
+	if ocupado or jogo_terminou or escolha_ativa:
+		return
+	if postura_turnos > 0:
+		_aviso("A Postura de Ferro já está ativa.", COR_AVISO)
+		return
+	if postura_cargas <= 0:
+		_aviso("Sem cargas de Postura. Recarrega em %d casas." % (postura_recarga - postura_progresso), COR_AVISO_MAL)
+		return
+	postura_cargas -= 1
+	postura_turnos = postura_duracao
+	_aviso("Postura de Ferro ativa por %d jogadas!" % postura_duracao, COR_AVISO_BOM)
+	_atualizar_status()
+
+
+func _passar_turno_da_postura() -> void:
+	if postura_turnos > 0:
+		postura_turnos -= 1
+		if postura_turnos <= 0:
+			_aviso("A Postura de Ferro terminou.", COR_AVISO)
+		_atualizar_status()
+
+
 func _usar_habilidade() -> void:
+	if classe_jogador and classe_jogador.id_habilidade == "postura_ferro":
+		_usar_postura()
+		return
 	if classe_jogador == null or ocupado or jogo_terminou or escolha_ativa or hab_usos <= 0:
 		return
 	hab_usos -= 1
 
 	match classe_jogador.id_habilidade:
 		"postura_ferro":
-			escudo_temp += 1
-			_aviso("Postura de Ferro: o próximo golpe será bloqueado!", COR_AVISO_BOM)
+			pass      # a Postura de Ferro usa _usar_postura()
 		"impulso":
 			bonus_movimento += 2 + hab_forca
 			_aviso("Impulso! Sua próxima jogada anda +%d casas." % bonus_movimento, COR_AVISO_BOM)
@@ -481,8 +661,12 @@ func _usar_habilidade() -> void:
 			vida = mini(vida + cura, vida_maxima)
 			veneno_turnos = 0
 			veneno_dano = 0
+			veneno_pilhas = 0
 			lentidao = 0
+			queimadura_turnos = 0
+			queimadura_dano = 0
 			_aviso("Prece: +%d PV, e você se purificou." % cura, COR_AVISO_BOM)
+			_efeito_cura()
 			if meio_escudo_prece > 0:
 				meio_escudo += meio_escudo_prece
 				_aviso("Escudo da Fé: o próximo golpe causará metade do dano.", COR_AVISO_BOM)
@@ -708,18 +892,26 @@ func _criar_hud() -> void:
 	espaco.custom_minimum_size = Vector2(14, 0)
 	caixa_direita.add_child(espaco)
 
-	var moeda := BotaoIcone.new()
-	moeda.configurar("moeda", Color(1.0, 0.85, 0.3), 38.0)
-	moeda.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	caixa_direita.add_child(moeda)
-	moeda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label_gp = _criar_moeda_hud(caixa_direita, Moedas.COR_OURO)
+	label_sp = _criar_moeda_hud(caixa_direita, Moedas.COR_PRATA)
+	label_cp = _criar_moeda_hud(caixa_direita, Moedas.COR_COBRE)
 
-	label_ouro_hud = _novo_label("0", 26, COR_OURO, false)
-	label_ouro_hud.add_theme_constant_override("outline_size", 5)
-	label_ouro_hud.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	label_ouro_hud.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label_ouro_hud.custom_minimum_size = Vector2(40, 0)
-	caixa_direita.add_child(label_ouro_hud)
+
+# Uma moeda com seu contador (ouro, prata ou cobre) na faixa do topo
+func _criar_moeda_hud(caixa: HBoxContainer, cor: Color) -> Label:
+	var icone := BotaoIcone.new()
+	icone.configurar("moeda", cor, 30.0)
+	icone.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	caixa.add_child(icone)
+	icone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var rotulo := _novo_label("0", 22, cor, false)
+	rotulo.add_theme_constant_override("outline_size", 5)
+	rotulo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	rotulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	rotulo.custom_minimum_size = Vector2(34, 0)
+	caixa.add_child(rotulo)
+	return rotulo
 
 
 # Fundo do jogo: degradê, estrelas e uma faixa de "chão" sob o tabuleiro
@@ -773,6 +965,12 @@ func _tema_do_nivel() -> Dictionary:
 func _atualizar_status() -> void:
 	if dado_fisico:
 		dado_fisico.lados = dado.lados
+	if aura:
+		aura.arthur = escudo_cargas > 0
+		aura.postura = postura_turnos > 0
+		aura.queimando = queimadura_turnos > 0
+		aura.envenenado = veneno_turnos > 0
+		aura.congelado = lentidao > 0
 	_atualizar_botao_habilidade()
 
 	var texto := ""
@@ -787,8 +985,8 @@ func _atualizar_status() -> void:
 	texto += "Bônus de repetição: +%d" % dado.bonus_repeticao
 	if dado.rerrola_ate > 0:
 		texto += "\nRerrola se tirar até %d" % dado.rerrola_ate
-	if sorte > 0.0:
-		texto += "\nSorte: +%d%% cartas raras" % roundi(sorte * 100.0)
+	if bonus_rara > 0.0 or bonus_epica > 0.0 or bonus_lendaria > 0.0:
+		texto += "\nSorte: +%s%% rara, +%s%% épica, +%s%% lendária" % [_fmt(bonus_rara), _fmt(bonus_epica), _fmt(bonus_lendaria)]
 	if esquiva > 0.0:
 		texto += "\nEsquiva: %d%%" % roundi(esquiva * 100.0)
 	if meio_escudo > 0:
@@ -799,12 +997,16 @@ func _atualizar_status() -> void:
 		texto += "\nEscudo: %d/%d" % [escudo_cargas, escudo_max]
 		if escudo_cargas < escudo_max:
 			texto += " (recarga: %d casas)" % (_casas_para_escudo() - passos_para_escudo)
-	if escudo_temp > 0:
-		texto += "\nPostura: %d bloqueios" % escudo_temp
+	if postura_max > 0:
+		texto += "\nPostura: %d/%d cargas" % [postura_cargas, postura_max]
+		if postura_turnos > 0:
+			texto += "  (ATIVA: %d)" % postura_turnos
+	if queimadura_turnos > 0:
+		texto += "\nQUEIMANDO: -%d PV por %d turnos" % [_dano_reduzido(queimadura_dano, "fogo"), queimadura_turnos]
 	if bonus_movimento > 0:
 		texto += "\nIMPULSO: próxima jogada +%d" % bonus_movimento
 	if veneno_turnos > 0:
-		texto += "\nENVENENADO: -%d PV por %d turnos" % [_dano_reduzido(veneno_dano, "veneno"), veneno_turnos]
+		texto += "\nENVENENADO (x%d): -%d PV por %d turnos" % [veneno_pilhas, _dano_reduzido(_veneno_tick(veneno_dano, veneno_pilhas), "veneno"), veneno_turnos]
 	if lentidao > 0:
 		texto += "\nCONGELADO: próxima jogada -%d" % lentidao
 	label_status.text = texto
@@ -901,8 +1103,9 @@ func _on_timer_dica() -> void:
 # Armadura com retorno decrescente: 0 -> 0%, e quanto mais pontos, menos cada um rende.
 # O "K" sobe com o nível, então a armadura precisa crescer junto com o perigo.
 func _reducao_armadura() -> float:
+	var total := armadura + (postura_armadura if postura_turnos > 0 else 0)
 	var k := ARMADURA_K + ARMADURA_K_POR_NIVEL * nivel
-	return minf(float(armadura) / (float(armadura) + k), REDUCAO_MAX)
+	return minf(float(total) / (float(total) + k), REDUCAO_MAX)
 
 
 func _dano_reduzido(base: int, elemento: String) -> int:
@@ -917,6 +1120,17 @@ func _dano_reduzido(base: int, elemento: String) -> int:
 	return maxi(roundi(base * (1.0 - reducao)), 1)
 
 
+# Sorte: pontos extras de chance. Para cada ponto de Rara, soma 0,2 de Épica e 0,1 de Lendária.
+func _somar_sorte(pontos: float) -> void:
+	bonus_rara += pontos
+	bonus_epica += pontos * 0.2
+	bonus_lendaria += pontos * 0.1
+
+
+func _fmt(valor: float) -> String:
+	return str(snappedf(valor, 0.1)).trim_suffix(".0")
+
+
 # Resistências se somam de forma "multiplicativa": cada nova resistência só age sobre o
 # dano que ainda restava. 25% + 25% dá 44% (e não 50%), e o teto é RESIST_MAX.
 func _somar_resist(atual: float, novo: float) -> float:
@@ -925,14 +1139,14 @@ func _somar_resist(atual: float, novo: float) -> float:
 
 # Aplica um dano. "bloqueavel" diz se escudos e posturas podem absorvê-lo.
 func _receber_dano(base: int, elemento: String, nome: String, bloqueavel := true, forte := true) -> void:
-	if bloqueavel and escudo_temp > 0:
-		escudo_temp -= 1
+	if bloqueavel and postura_turnos > 0:
 		_aviso("A Postura de Ferro bloqueou o dano de %s!" % nome, COR_AVISO_BOM)
 		# Postura Firme (melhoria): bloquear também cura
 		if hab_forca > 0 and classe_jogador and classe_jogador.id_habilidade == "postura_ferro":
 			var cura_postura := 2 * hab_forca
 			vida = mini(vida + cura_postura, vida_maxima)
 			_aviso("Postura Firme: +%d PV" % cura_postura, COR_AVISO_BOM)
+			_efeito_cura()
 			_atualizar_vida()
 		_atualizar_status()
 		return
@@ -969,6 +1183,7 @@ func _checar_folego() -> void:
 		var cura := maxi(roundi(vida_maxima * folego_pct), 1)
 		vida = mini(vida + cura, vida_maxima)
 		_aviso("Retomar o Fôlego: +%d PV!" % cura, COR_AVISO_BOM)
+		_efeito_cura()
 		_atualizar_vida()
 
 
@@ -980,6 +1195,7 @@ func _checar_morte() -> bool:
 			vida = maxi(int(vida_maxima * 0.5), 1)
 			veneno_turnos = 0
 			veneno_dano = 0
+			veneno_pilhas = 0
 			_aviso("A Pena de Fênix te trouxe de volta!", COR_AVISO_BOM)
 			_atualizar_vida()
 		else:
@@ -1027,7 +1243,7 @@ func _buff_disponivel(buff: Buff) -> bool:
 		"ignora_gelo":
 			return not ignora_gelo
 		"reduz_queda":
-			return reducao_queda < RECUO_ALCAPAO - 1    # o alçapão sempre derruba pelo menos 1 casa
+			return reducao_queda < REDUCAO_QUEDA_MAX     # o alçapão sempre derruba pelo menos 1 casa
 		"low_regen":
 			return regen_valor < REGEN_MAX
 	return true
@@ -1045,6 +1261,10 @@ func _descricao_do_buff(buff: Buff) -> String:
 			return "Seu dado evolui:\nd%d → d%d" % [dado.lados, dado.proximo_lados(buff.valor)]
 		"cura":
 			return "Cura %d PV" % _cura_do_buff(buff)
+		"low_regen":
+			return "Regenera +%d PV a cada %d casas" % [buff.valor, CASAS_PARA_REGEN]
+		"reduz_queda":
+			return "O alçapão te derruba 20% menos"
 		"reduz_dano":
 			return "Armadura +%d\n(reduz dano físico)" % buff.valor
 		"resist_veneno":
@@ -1056,7 +1276,11 @@ func _descricao_do_buff(buff: Buff) -> String:
 		"antidoto":
 			return "Remove o veneno e cura %d PV" % buff.valor
 		"sorte":
-			return "+%d%% de chance de cartas Raras ou melhores" % buff.valor
+			return "+%s%% de chance de cartas Raras, +%s%% de Épicas e +%s%% de Lendárias" % [_fmt(buff.valor), _fmt(buff.valor * 0.2), _fmt(buff.valor * 0.1)]
+		"sorte_epica":
+			return "+%s%% de chance de cartas Épicas" % _fmt(buff.valor)
+		"sorte_lendaria":
+			return "+%s%% de chance de cartas Lendárias" % _fmt(buff.valor)
 		"descanso":
 			return "Ao subir de nível, você se cura +%d PV a mais" % buff.valor
 	return buff.descricao
@@ -1065,10 +1289,26 @@ func _descricao_do_buff(buff: Buff) -> String:
 func _peso_raridade(raridade: String) -> float:
 	var progresso := clampf(float(nivel - 1) / float(NIVEL_TETO - 1), 0.0, 1.0)
 	var peso := lerpf(PESOS_INICIAIS[raridade], PESOS_NIVEL_MAX[raridade], progresso)
-	# A sorte aumenta a chance de tudo que não é Comum
-	if raridade != "Comum":
-		peso *= 1.0 + sorte
+	# A sorte soma pontos ao peso de cada raridade
+	match raridade:
+		"Rara":
+			peso += bonus_rara
+		"Epica":
+			peso += bonus_epica
+		"Lendaria":
+			peso += bonus_lendaria
 	return peso
+
+
+# Chance (em %) de cada raridade nas escolhas de melhoria, já com a sua sorte
+func _chances_raridade() -> Dictionary:
+	var total := 0.0
+	for r in RARIDADES:
+		total += _peso_raridade(r)
+	var chances := {}
+	for r in RARIDADES:
+		chances[r] = 100.0 * _peso_raridade(r) / total
+	return chances
 
 
 func _sortear_raridade() -> String:
@@ -1233,6 +1473,7 @@ func _aplicar_buff(buff: Buff) -> void:
 		"antidoto":
 			veneno_turnos = 0
 			veneno_dano = 0
+			veneno_pilhas = 0
 			vida = mini(vida + buff.valor, vida_maxima)
 		"pes_leves":
 			ignora_passagem = true
@@ -1243,7 +1484,11 @@ func _aplicar_buff(buff: Buff) -> void:
 		"fenix":
 			renascimentos += buff.valor
 		"sorte":
-			sorte = minf(sorte + buff.valor / 100.0, 1.5)
+			_somar_sorte(buff.valor)
+		"sorte_epica":
+			bonus_epica += buff.valor
+		"sorte_lendaria":
+			bonus_lendaria += buff.valor
 		"descanso":
 			bonus_descanso += buff.valor
 		"mais_opcoes":
@@ -1269,6 +1514,7 @@ func _montar_nivel() -> void:
 	for casa in tabuleiro.get_children():
 		casa.queue_free()
 
+	total_casas = _calcular_total_casas()
 	tipos_casas.clear()
 	posicao_atual = 0
 	hab_usos = hab_usos_max      # a habilidade recarrega a cada nível
@@ -1280,6 +1526,13 @@ func _montar_nivel() -> void:
 	marcador.position = _posicao_do_marcador(0)
 	_atualizar_camera(false)
 	_atualizar_vida()
+
+
+# Tamanho do tabuleiro: casas suficientes para ~TURNOS jogadas com o seu dado atual
+func _calcular_total_casas() -> int:
+	var media := (dado.lados + 1) / 2.0 + dado.bonus_repeticao * 0.15
+	var turnos := TURNOS_BASE_NIVEL + floori(nivel / 6.0)
+	return clampi(ceili(media * turnos), TOTAL_CASAS_MIN, TOTAL_CASAS_MAX)
 
 
 func _cor_da_casa(tipo: int) -> Color:
@@ -1473,7 +1726,6 @@ func _transicao_de_nivel() -> void:
 	# O descanso é uma porcentagem da vida máxima: assim vida máxima importa de verdade
 	var descanso := maxi(2, roundi(vida_maxima * (DESCANSO_PCT + descanso_pct_bonus))) + bonus_descanso
 	nivel += 1
-	total_casas = mini(total_casas + 2, TOTAL_CASAS_MAX)
 	if hp_a_cada_3 > 0 and nivel % 3 == 0:
 		vida_maxima += hp_a_cada_3     # Robustez Anã
 		vida += hp_a_cada_3
@@ -1567,7 +1819,9 @@ func _on_dado_lancado() -> void:
 		await _resolver_casa()
 	if not _checar_morte():
 		_aplicar_veneno()
+		_aplicar_queimadura()
 		_checar_morte()
+	_passar_turno_da_postura()
 
 	if not jogo_terminou:
 		ocupado = false
@@ -1597,7 +1851,16 @@ func _mover_um_passo(indice: int) -> void:
 func _contar_passo() -> void:
 	passos_totais += 1
 
-	if regen_valor > 0 and passos_totais % CASAS_PARA_REGEN == 0 and vida < vida_maxima:
+	# Postura de Ferro: recarrega uma carga a cada POSTURA_CASAS_RECARGA casas
+	if postura_max > 0 and postura_cargas < postura_max:
+		postura_progresso += 1
+		if postura_progresso >= postura_recarga:
+			postura_progresso = 0
+			postura_cargas += 1
+			_aviso("Postura de Ferro recarregada!", COR_AVISO_BOM)
+			_atualizar_status()
+
+	if regen_valor > 0 and passos_totais % CASAS_PARA_REGEN == 0 and vida < vida_maxima and veneno_turnos <= 0:
 		# A regeneração tem um "orçamento" por nível, para não anular todo o dano
 		var cura := mini(mini(regen_valor, vida_maxima - vida), floori(regen_orcamento))
 		if cura > 0:
@@ -1605,6 +1868,7 @@ func _contar_passo() -> void:
 			regen_orcamento -= cura
 			_aviso("Regeneração: +%d PV" % cura, COR_AVISO_BOM)
 			_atualizar_vida()
+			_efeito_cura()
 
 	# Escudo: conta os passos desde a última recarga (só enquanto não está cheio)
 	if escudo_max > 0 and escudo_cargas < escudo_max:
@@ -1619,7 +1883,7 @@ func _contar_passo() -> void:
 # Espinhos machucam um pouco até quem só passa. Escudos não gastam carga com isso.
 func _passar_pela_casa() -> void:
 	if tipos_casas[posicao_atual] == TipoCasa.ESPINHOS and not ignora_passagem:
-		var dano := maxi(int(_dano_do_nivel() * PASSAGEM_ESPINHOS), 1)
+		var dano := maxi(int(_dano_do_nivel() * PASSAGEM_ESPINHOS * passagem_mult), 1)
 		_receber_dano(dano, "fisico", "Espinhos (de passagem)", false, false)
 
 
@@ -1635,7 +1899,9 @@ func _resolver_casa() -> void:
 		return
 
 	if tipo == TipoCasa.BAU:
-		_abrir_bau()
+		await _abrir_bau()
+		if _checar_morte():
+			return
 
 	if tipo == TipoCasa.BUFF:
 		await _escolher_buff()
@@ -1650,11 +1916,112 @@ func _resolver_casa() -> void:
 # ---------- Baú ----------
 
 func _abrir_bau() -> void:
-	var base := OURO_BAU_BASE + nivel * OURO_BAU_POR_NIVEL
-	var ouro := roundi(base * randf_range(0.8, 1.3) * (1.0 + bonus_ouro))
-	ouro_run += ouro
-	_aviso("Baú! +%d ouro" % ouro, COR_OURO)
+	escolha_ativa = true
+	_atualizar_botao_habilidade()
+
+	var premios := _premios_do_bau()
+	var indice := _sortear_indice_bau(premios)
+	var resultado := _resolver_premio_bau(premios[indice])
+
+	var coluna := _criar_overlay(0.84)
+	coluna.add_child(_novo_label("Baú!", 44, COR_OURO, false))
+	var bau := BauSorteio.new()
+	coluna.add_child(bau)
+	bau.configurar(premios, indice, resultado["texto"], resultado["cor"], resultado["mimico"])
+	bau.jogar()
+	await bau.terminou
+
+	var fecha := create_tween()
+	fecha.tween_property(overlay_atual, "modulate:a", 0.0, 0.25)
+	await fecha.finished
+	overlay_atual.queue_free()
+	escolha_ativa = false
+	_atualizar_botao_habilidade()
+
+	# Só agora o prêmio (ou o susto) acontece, com a tela do jogo à vista
+	if resultado["mimico"]:
+		_aviso("O baú era um mímico!", COR_AVISO_MAL)
+		var mastigado := roundi(ouro_run * 0.1)
+		if mastigado > 0:
+			ouro_run -= mastigado
+			_aviso("O mímico mastigou %s do seu ouro." % Moedas.formatar(mastigado), COR_AVISO_MAL)
+		_receber_dano(_dano_do_nivel(), "fisico", "Mímico")
+	else:
+		ouro_run += int(resultado["cobre"])
+		_aviso("Baú: %s" % Moedas.formatar(int(resultado["cobre"])), COR_OURO)
 	_atualizar_vida()
+
+
+# Valor de referência do baú neste nível, em peças de COBRE
+func _valor_base_bau() -> int:
+	return (OURO_BAU_BASE + nivel * OURO_BAU_POR_NIVEL) * Moedas.COBRE_POR_OURO
+
+
+# Prêmios possíveis, com a chance de cada um (em %)
+func _premios_do_bau() -> Array:
+	var peso_mimico := PESO_MIMICO_BASE + PESO_MIMICO_POR_NIVEL * nivel
+	var lista: Array = [
+		{"id": "cobre", "nome": "Cobre", "cor": Moedas.COR_COBRE, "peso": PESO_BAU["cobre"]},
+		{"id": "prata", "nome": "Prata", "cor": Moedas.COR_PRATA, "peso": PESO_BAU["prata"]},
+		{"id": "ouro", "nome": "Ouro", "cor": Moedas.COR_OURO, "peso": PESO_BAU["ouro"]},
+		{"id": "item", "nome": "Item", "cor": Color(0.75, 0.55, 1.0), "peso": PESO_BAU["item"]},
+		{"id": "mimico", "nome": "Mímico", "cor": Color(0.95, 0.3, 0.3), "peso": peso_mimico},
+	]
+	var total := 0.0
+	for p in lista:
+		total += p["peso"]
+	for p in lista:
+		p["chance"] = 100.0 * p["peso"] / total
+	return lista
+
+
+func _sortear_indice_bau(lista: Array) -> int:
+	var sorteio := randf() * 100.0
+	for i in lista.size():
+		sorteio -= float(lista[i]["chance"])
+		if sorteio <= 0.0:
+			return i
+	return 0
+
+
+# A raridade de um item também melhora com a sua sorte
+func _sortear_raridade_item() -> String:
+	var pesos := {"Comum": 60.0, "Rara": 28.0 + bonus_rara, "Epica": 9.0 + bonus_epica, "Lendaria": 3.0 + bonus_lendaria}
+	var total := 0.0
+	for r in pesos:
+		total += pesos[r]
+	var sorteio := randf() * total
+	for r in pesos:
+		sorteio -= pesos[r]
+		if sorteio <= 0.0:
+			return r
+	return "Comum"
+
+
+# Transforma o prêmio sorteado em valores. Cada moeda paga na sua própria denominação:
+# o prêmio de cobre paga em peças de cobre, o de prata em peças de prata, e assim por diante.
+func _resolver_premio_bau(premio: Dictionary) -> Dictionary:
+	var base := _valor_base_bau()                                   # em cobre
+	var fator := randf_range(0.8, 1.2) * (1.0 + bonus_ouro)
+	match String(premio["id"]):
+		"cobre":
+			var pc := maxi(roundi(base * 0.35 * fator), 1)
+			return {"cobre": pc, "texto": "+%d pc" % pc, "cor": Moedas.COR_COBRE, "mimico": false}
+		"prata":
+			var pp := maxi(roundi(base * 0.8 * fator / Moedas.COBRE_POR_PRATA), 1)
+			return {"cobre": pp * Moedas.COBRE_POR_PRATA, "texto": "+%d pp" % pp, "cor": Moedas.COR_PRATA, "mimico": false}
+		"ouro":
+			var po := maxi(roundi(base * 2.0 * fator / Moedas.COBRE_POR_OURO), 1)
+			return {"cobre": po * Moedas.COBRE_POR_OURO, "texto": "+%d po" % po, "cor": Moedas.COR_OURO, "mimico": false}
+		"item":
+			# Itens ainda não existem: por enquanto o item é vendido na hora
+			var raridade := _sortear_raridade_item()
+			var po_item := maxi(roundi(base / float(Moedas.COBRE_POR_OURO) * VALOR_ITEM_GP[raridade] * fator), 1)
+			return {
+				"cobre": po_item * Moedas.COBRE_POR_OURO,
+				"texto": "Item %s!  (vendido por %d po)" % [RARIDADES[raridade]["nome"], po_item],
+				"cor": RARIDADES[raridade]["cor"], "mimico": false}
+	return {"cobre": 0, "texto": "É UM MÍMICO!", "cor": Color(1.0, 0.35, 0.3), "mimico": true}
 
 
 # ---------- Efeitos das armadilhas ----------
@@ -1663,12 +2030,17 @@ func _abrir_bau() -> void:
 func _aplicar_efeito_armadilha(tipo: int) -> void:
 	match tipo:
 		TipoCasa.ESPINHOS:
+			_efeito_impacto("espinhos", Color(0.9, 0.3, 0.3), 0.18)
 			_receber_dano(_dano_do_nivel(), "fisico", "Espinhos")
 		TipoCasa.FOGO:
+			_efeito_impacto("fogo", Color(1.0, 0.45, 0.1), 0.26)
 			_receber_dano(_dano_fogo(), "fogo", "Fogo")
+			_queimar()       # a Postura bloqueia o golpe, mas não a queimadura
 		TipoCasa.VENENO:
+			_efeito_impacto("veneno", Color(0.5, 0.9, 0.2), 0.22)
 			_envenenar()
 		TipoCasa.GELO:
+			_efeito_impacto("gelo", Color(0.6, 0.85, 1.0), 0.24)
 			_congelar()
 
 
@@ -1682,13 +2054,23 @@ func _dano_veneno_base() -> int:
 	return maxi(maxi(int(_dano_do_nivel() * VENENO_FRACAO), roundi(vida_maxima * VENENO_PISO)), 1)
 
 
+# Dano de um tique de veneno: cada acúmulo soma +1, e nos níveis altos pesa mais
+func _veneno_tick(base: int, pilhas: int) -> int:
+	var total := base + maxi(pilhas - 1, 0)
+	if nivel >= VENENO_NIVEL_FORTE:
+		total = roundi(total * VENENO_MULT_FORTE)
+	return maxi(total, 1)
+
+
 func _envenenar() -> void:
 	var base := _dano_veneno_base()
 	# A resistência também encurta a duração
 	var turnos := maxi(ceili(VENENO_TURNOS * (1.0 - resist_veneno)) - veneno_menos, 1)
+	veneno_pilhas = mini(veneno_pilhas + 1, VENENO_PILHAS_MAX)
 	veneno_dano = maxi(veneno_dano, base)
 	veneno_turnos = mini(veneno_turnos + turnos, VENENO_TURNOS_MAX)
-	_aviso("Envenenado! -%d PV por turno (%d turnos)" % [_dano_reduzido(veneno_dano, "veneno"), veneno_turnos], COR_AVISO_MAL)
+	var tique := _dano_reduzido(_veneno_tick(veneno_dano, veneno_pilhas), "veneno")
+	_aviso("Envenenado (x%d)! -%d PV por turno, %d turnos. Sem regeneração." % [veneno_pilhas, tique, veneno_turnos], COR_AVISO_MAL)
 	_atualizar_status()
 
 
@@ -1697,38 +2079,178 @@ func _aplicar_veneno() -> void:
 	if veneno_turnos <= 0:
 		return
 	veneno_turnos -= 1
-	_receber_dano(veneno_dano, "veneno", "Veneno", false, false)
+	_receber_dano(_veneno_tick(veneno_dano, veneno_pilhas), "veneno", "Veneno", false, false)
 	if veneno_turnos <= 0:
 		veneno_dano = 0
+		veneno_pilhas = 0
 		if vida > 0:
 			_aviso("O veneno passou.", COR_AVISO_BOM)
 		_atualizar_status()
+
+
+# Fogo: além do golpe, a queimadura continua por alguns turnos (afetada por resistência)
+func _queimar() -> void:
+	var base := maxi(roundi(_dano_fogo() * QUEIMADURA_FRACAO), 1)
+	queimadura_dano = maxi(queimadura_dano, base)
+	queimadura_turnos = QUEIMADURA_TURNOS
+	_aviso("Queimando! -%d PV por turno, %d turnos." % [_dano_reduzido(queimadura_dano, "fogo"), queimadura_turnos], COR_AVISO_MAL)
+	_atualizar_status()
+
+
+func _aplicar_queimadura() -> void:
+	if queimadura_turnos <= 0:
+		return
+	queimadura_turnos -= 1
+	_receber_dano(queimadura_dano, "fogo", "Queimadura", false, false)
+	if queimadura_turnos <= 0:
+		queimadura_dano = 0
+		_atualizar_status()
+
+
+# O gelo atrasa cada vez mais nos níveis altos
+func _lentidao_do_nivel() -> int:
+	if nivel >= 20:
+		return 5
+	if nivel >= 15:
+		return 4
+	if nivel >= 10:
+		return 3
+	if nivel >= 5:
+		return 2
+	return 1
 
 
 func _congelar() -> void:
 	if ignora_gelo:
 		_aviso("Seus calçados térmicos te protegeram do gelo.", COR_AVISO_BOM)
 		return
-	lentidao = mini(lentidao + 1, 2)
-	_aviso("Gelo! Sua próxima jogada anda %d casa a menos." % lentidao, COR_AVISO_MAL)
+	lentidao = maxi(lentidao, _lentidao_do_nivel())
+	_aviso("Gelo! Sua próxima jogada anda %d casas a menos." % lentidao, COR_AVISO_MAL)
 	_atualizar_status()
 
 
+# ======================================================
+#  EFEITOS VISUAIS
+# ======================================================
+
+# Camada acima de tudo, para clarões de tela, alçapões e o marcador despencando
+func _criar_camada_efeitos() -> void:
+	camada_efeitos = CanvasLayer.new()
+	camada_efeitos.layer = 8
+	add_child(camada_efeitos)
+
+
+# Clarão colorido que some rápido
+func _flash_tela(cor: Color, intensidade: float) -> void:
+	var f := ColorRect.new()
+	f.color = Color(cor.r, cor.g, cor.b, 0.0)
+	f.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	camada_efeitos.add_child(f)
+	var t := f.create_tween()
+	t.tween_property(f, "color:a", intensidade, 0.06)
+	t.tween_property(f, "color:a", 0.0, 0.35)
+	t.tween_callback(f.queue_free)
+
+
+# Explosão de partículas no marcador + clarão na tela
+func _efeito_impacto(tipo: String, cor_flash: Color, intensidade: float) -> void:
+	if aura:
+		aura.explodir(tipo)
+	_flash_tela(cor_flash, intensidade)
+
+
+# A queda do alçapão: o chão se abre embaixo da casa, o marcador cai no buraco, a câmera
+# viaja até a casa de destino, um alçapão se abre no TETO e o marcador despenca de lá.
+func _animar_queda(origem: int, destino: int) -> void:
+	var passo := TAMANHO_CASA + ESPACO
+	var metade := TAMANHO_CASA / 2.0
+
+	# 1) O chão se abre embaixo da casa e o marcador cai no buraco
+	var centro_origem := get_canvas_transform() * Vector2(ORIGEM.x + origem * passo + metade, ORIGEM.y + metade)
+	var chao := AlcapaoVisual.new()
+	chao.position = centro_origem
+	camada_efeitos.add_child(chao)
+	var abrir := create_tween()
+	abrir.tween_property(chao, "abertura", 1.0, 0.3)
+	await abrir.finished
+
+	var cair := create_tween().set_parallel(true)
+	cair.tween_property(marcador, "scale", Vector2(0.15, 0.15), 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	cair.tween_property(marcador, "modulate:a", 0.0, 0.3)
+	await cair.finished
+	_tremer(5.0)
+
+	var fechar_chao := create_tween()
+	fechar_chao.tween_property(chao, "modulate:a", 0.0, 0.25)
+	fechar_chao.tween_callback(chao.queue_free)
+
+	# 2) A câmera viaja até a casa de destino
+	marcador.position = _posicao_do_marcador(destino)
+	_atualizar_camera(true, marcador.position.x, 0.5)
+	await tween_camera.finished
+	await get_tree().process_frame
+
+	# 3) Um alçapão se abre no teto, acima da casa, e o marcador despenca
+	var centro_destino := get_canvas_transform() * Vector2(ORIGEM.x + destino * passo + metade, ORIGEM.y + metade)
+	var teto_y := 92.0
+	var teto := AlcapaoVisual.new()
+	teto.position = Vector2(centro_destino.x, teto_y)
+	camada_efeitos.add_child(teto)
+	var abrir_teto := create_tween()
+	abrir_teto.tween_property(teto, "abertura", 1.0, 0.3)
+	await abrir_teto.finished
+
+	var corpo := ColorRect.new()
+	corpo.size = marcador.size
+	corpo.color = cor_marcador
+	corpo.position = Vector2(centro_destino.x - corpo.size.x / 2.0, teto_y)
+	camada_efeitos.add_child(corpo)
+	var topo_final := (get_canvas_transform() * marcador.position).y
+	var despencar := create_tween()
+	despencar.tween_property(corpo, "position:y", topo_final, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await despencar.finished
+
+	# 4) Impacto: o marcador "amassa" ao pousar, levanta poeira e a tela treme
+	corpo.queue_free()
+	marcador.scale = Vector2(1.4, 0.6)
+	marcador.modulate.a = 1.0
+	create_tween().tween_property(marcador, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if aura:
+		aura.explodir("poeira")
+	_tremer(10.0)
+	_flash_tela(Color(0.6, 0.5, 0.4), 0.12)
+
+	var fechar_teto := create_tween()
+	fechar_teto.tween_property(teto, "modulate:a", 0.0, 0.3)
+	fechar_teto.tween_callback(teto.queue_free)
+
+
+# O alçapão derruba mais nos níveis altos (Corda e Acrobacia reduzem 20% cada)
+func _recuo_do_nivel() -> int:
+	if nivel >= 20:
+		return 10
+	if nivel >= 10:
+		return 5
+	return 3
+
+
+func _recuo_efetivo() -> int:
+	var base := _recuo_do_nivel()
+	return maxi(base - ceili(base * 0.2 * reducao_queda), 1)
+
+
 func _cair_no_alcapao() -> void:
-	var recuo := mini(maxi(RECUO_ALCAPAO - reducao_queda, 1), posicao_atual)
+	var recuo := mini(_recuo_efetivo(), posicao_atual)
 	if recuo <= 0:
 		_aviso("Você se segurou na corda e não caiu!", COR_AVISO_BOM)
 		return
 	_aviso("Alçapão! Você cai %d casas." % recuo, COR_AVISO_MAL)
 	_tremer(5.0)
 
+	var origem := posicao_atual
 	posicao_atual -= recuo
-	var destino := _posicao_do_marcador(posicao_atual)
-	_atualizar_camera(true, destino.x)
-	var t := create_tween()
-	t.tween_property(marcador, "position", destino, 0.5) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	await t.finished
+	await _animar_queda(origem, posicao_atual)
 
 	# Se caiu em cima de outra armadilha, ela também te pega
 	# (buffs, baús e outro alçapão não contam)
@@ -1747,7 +2269,10 @@ func _atualizar_vida() -> void:
 	var tema := _tema_do_nivel()
 	label_nivel.text = "NÍVEL %d  -  %s" % [nivel, tema["nome"]]
 	label_nivel.add_theme_color_override("font_color", tema["cor"])
-	label_ouro_hud.text = str(ouro_run)
+	var moedas := Moedas.partes(ouro_run)
+	label_gp.text = str(moedas.x)
+	label_sp.text = str(moedas.y)
+	label_cp.text = str(moedas.z)
 	_atualizar_barras()
 	_atualizar_status()
 
@@ -1773,7 +2298,7 @@ func _fim_de_jogo() -> void:
 	var titulo := _novo_label("VOCÊ MORREU", 64, Color(0.9, 0.2, 0.2), false)
 	var detalhe := _novo_label("Você chegou ao nível %d" % nivel, 26, Color(0.85, 0.85, 0.9), false)
 	var estatisticas := _novo_label("Buffs obtidos: %d" % buffs_pegos, 22, Color(0.85, 0.85, 0.9), false)
-	var recompensa := _novo_label("Ouro ganho: +%d   (total: %d)" % [ouro_total, Salvamento.ouro], 28, COR_OURO, false)
+	var recompensa := _novo_label("Ganhou: +%s   (total: %s)" % [Moedas.formatar(ouro_total), Moedas.formatar(Salvamento.ouro)], 28, COR_OURO, false)
 
 	var botao := Button.new()
 	botao.text = "JOGAR DE NOVO"
@@ -1819,16 +2344,24 @@ func _vitoria() -> void:
 	_pulsar_botao(false)
 	timer_dica.stop()
 
-	var ouro_total := _calcular_ouro_total() + OURO_VITORIA
+	var ouro_total := _calcular_ouro_total() + OURO_VITORIA * Moedas.COBRE_POR_OURO
 	Salvamento.registrar_run(nivel, ouro_total, true)
 
 	await get_tree().create_timer(0.8).timeout
 
-	var coluna := _criar_overlay(0.9)
-	var titulo := _novo_label("VITÓRIA!", 84, COR_OURO, false)
-	var detalhe := _novo_label("Você concluiu os %d níveis!" % NIVEL_MAXIMO, 32, Color.WHITE, false)
-	var estatisticas := _novo_label("Buffs obtidos: %d" % buffs_pegos, 22, Color(0.85, 0.85, 0.9), false)
-	var recompensa := _novo_label("Ouro ganho: +%d   (total: %d)" % [ouro_total, Salvamento.ouro], 28, COR_OURO, false)
+	# Fundo dourado escuro e confete caindo: bem diferente da tela de derrota
+	var coluna := _criar_overlay(0.94)
+	overlay_atual.color = Color(0.09, 0.06, 0.0, overlay_atual.color.a)
+	_lancar_confete(overlay_atual)
+
+	var nome_classe := classe_jogador.nome if classe_jogador else "Aventureiro"
+	var titulo := _novo_label("VITÓRIA!", 96, COR_OURO, false)
+	titulo.add_theme_constant_override("outline_size", 14)
+	titulo.add_theme_color_override("font_outline_color", Color(0.35, 0.2, 0.0, 0.9))
+	var subtitulo := _novo_label("%s, você é uma lenda de Dice Run!" % nome_classe, 30, Color(1.0, 0.95, 0.7), false)
+	var detalhe := _novo_label("Você concluiu os %d níveis" % NIVEL_MAXIMO, 26, Color.WHITE, false)
+	var estatisticas := _novo_label("Melhorias obtidas: %d" % buffs_pegos, 22, Color(0.9, 0.9, 0.95), false)
+	var recompensa := _novo_label("Ganhou: +%s   (total: %s)" % [Moedas.formatar(ouro_total), Moedas.formatar(Salvamento.ouro)], 30, COR_OURO, false)
 
 	var botao := Button.new()
 	botao.text = "JOGAR DE NOVO"
@@ -1845,17 +2378,40 @@ func _vitoria() -> void:
 	Estilo.botao_secundario(botao_menu, 22)
 	botao_menu.pressed.connect(_ir_para_menu)
 
-	for item in [titulo, detalhe, estatisticas, recompensa, botao, botao_menu]:
+	var itens := [titulo, subtitulo, detalhe, estatisticas, recompensa, botao, botao_menu]
+	for item in itens:
 		coluna.add_child(item)
 	var i := 0
-	for item in [titulo, detalhe, estatisticas, recompensa, botao, botao_menu]:
+	for item in itens:
 		item.modulate.a = 0.0
 		item.create_tween().tween_property(item, "modulate:a", 1.0, 0.5).set_delay(0.25 * i)
 		i += 1
 
+	# O título "respira"
+	titulo.pivot_offset = Vector2(250, 50)
+	var respiro := titulo.create_tween().set_loops()
+	respiro.tween_property(titulo, "scale", Vector2(1.06, 1.06), 0.9).set_trans(Tween.TRANS_SINE)
+	respiro.tween_property(titulo, "scale", Vector2.ONE, 0.9).set_trans(Tween.TRANS_SINE)
+
 	var pulso := botao.create_tween().set_loops()
 	pulso.tween_property(botao, "scale", Vector2(1.06, 1.06), 0.5).set_trans(Tween.TRANS_SINE)
 	pulso.tween_property(botao, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+
+
+func _lancar_confete(pai: Control) -> void:
+	var cores := [Color(1.0, 0.85, 0.3), Color(1.0, 0.5, 0.4), Color(0.5, 0.9, 0.6), Color(0.5, 0.7, 1.0), Color(0.85, 0.55, 1.0)]
+	for i in 70:
+		var c := ColorRect.new()
+		var lado := randf_range(6.0, 12.0)
+		c.size = Vector2(lado, lado * randf_range(0.5, 1.4))
+		c.color = cores[randi() % cores.size()]
+		c.position = Vector2(randf() * 1152.0, -randf_range(20.0, 700.0))
+		c.rotation = randf() * TAU
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pai.add_child(c)
+		var queda := randf_range(3.5, 7.0)
+		c.create_tween().set_loops().tween_property(c, "position:y", 700.0, queda).from(c.position.y)
+		c.create_tween().set_loops().tween_property(c, "rotation", randf_range(-TAU, TAU), randf_range(1.5, 3.0)).as_relative()
 
 
 func _reiniciar() -> void:
@@ -1870,7 +2426,7 @@ func _ir_para_menu() -> void:
 #  CÂMERA E JUICE
 # ======================================================
 
-func _atualizar_camera(animado := true, x_marcador := -1.0) -> void:
+func _atualizar_camera(animado := true, x_marcador := -1.0, duracao := 0.2) -> void:
 	if x_marcador < 0.0:
 		x_marcador = marcador.position.x
 
@@ -1885,7 +2441,7 @@ func _atualizar_camera(animado := true, x_marcador := -1.0) -> void:
 
 	if animado:
 		tween_camera = create_tween()
-		tween_camera.tween_property(camera, "position", alvo, 0.2)
+		tween_camera.tween_property(camera, "position", alvo, duracao)
 	else:
 		camera.position = alvo
 
@@ -1896,6 +2452,27 @@ func _tremer(intensidade := 8.0) -> void:
 		var desvio := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * intensidade
 		tween.tween_property(camera, "offset", desvio, 0.03)
 	tween.tween_property(camera, "offset", Vector2.ZERO, 0.03)
+
+
+# Efeito de cura: um brilho verde e vários "+" subindo em volta do marcador
+func _efeito_cura() -> void:
+	if aura:
+		aura.brilho_cura()
+	for i in 8:
+		var sinal := _novo_label("+", randi_range(18, 30), Color(0.5, 1.0, 0.6), false)
+		sinal.add_theme_constant_override("outline_size", 4)
+		sinal.add_theme_color_override("font_outline_color", Color(0.0, 0.25, 0.05, 0.85))
+		sinal.position = Vector2(randf_range(-16.0, 30.0), randf_range(-8.0, 24.0))
+		sinal.modulate.a = 0.0
+		marcador.add_child(sinal)
+
+		var atraso := randf() * 0.35
+		var t := sinal.create_tween().set_parallel(true)
+		t.tween_property(sinal, "modulate:a", 1.0, 0.15).set_delay(atraso)
+		t.tween_property(sinal, "position:y", sinal.position.y - randf_range(30.0, 58.0), 0.9) \
+			.set_delay(atraso).set_trans(Tween.TRANS_SINE)
+		t.tween_property(sinal, "modulate:a", 0.0, 0.4).set_delay(atraso + 0.55)
+		t.chain().tween_callback(sinal.queue_free)
 
 
 # O marcador pisca em branco e volta à cor da classe
