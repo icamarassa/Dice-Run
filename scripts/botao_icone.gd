@@ -11,6 +11,8 @@ var badge := -1                 # número no canto (ex.: usos restantes). -1 = s
 var desativado := false
 var clicavel := true
 var pulsar := false             # brilho pulsando (chama a atenção)
+var sub_texto := ""             # número flutuante acima do ícone (ex.: casas para recarregar)
+var sub_cor := Color(0.6, 0.9, 1.0)
 var sobre := false
 var tempo := 0.0
 
@@ -23,10 +25,12 @@ func configurar(nome_icone: String, cor_icone: Color, lado := 64.0) -> void:
 	pivot_offset = size / 2.0
 
 
-func atualizar(esta_desativado: bool, valor_badge: int, esta_pulsando: bool) -> void:
+func atualizar(esta_desativado: bool, valor_badge: int, esta_pulsando: bool, sub := "", cor_do_sub := Color(0.6, 0.9, 1.0)) -> void:
 	desativado = esta_desativado
 	badge = valor_badge
 	pulsar = esta_pulsando
+	sub_texto = sub
+	sub_cor = cor_do_sub
 	queue_redraw()
 
 
@@ -103,3 +107,16 @@ func _draw() -> void:
 		draw_arc(centro, 11.0, 0.0, TAU, 16, borda, 2.0)
 		draw_string(ThemeDB.fallback_font, centro + Vector2(-8.0, 6.0), str(badge),
 			HORIZONTAL_ALIGNMENT_CENTER, 16.0, 16, Color.WHITE)
+
+	# Número flutuante acima do ícone
+	if sub_texto != "":
+		var largura := maxf(30.0, 14.0 + 9.0 * sub_texto.length())
+		var pilula := Rect2((size.x - largura) / 2.0, -24.0, largura, 21.0)
+		var estilo := StyleBoxFlat.new()
+		estilo.bg_color = Color(0.04, 0.03, 0.09, 0.92)
+		estilo.border_color = sub_cor
+		estilo.set_border_width_all(2)
+		estilo.set_corner_radius_all(10)
+		draw_style_box(estilo, pilula)
+		draw_string(ThemeDB.fallback_font, Vector2(pilula.position.x, pilula.position.y + 16.0), sub_texto,
+			HORIZONTAL_ALIGNMENT_CENTER, largura, 16, sub_cor)

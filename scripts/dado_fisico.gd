@@ -74,11 +74,21 @@ var tempo := 0.0
 var estilo_mesa: StyleBoxFlat
 var som_toc: AudioStreamPlayer
 
+# ---- Efeito de crítico (o dado repetiu o número) ----
+var tempo_bonus := 0.0         # halo que cresce e some
+var impacto := 0.0             # "soco" no dado (cresce e volta)
+var flash_dano := 0.0          # clarão branco, como se o dado tivesse levado um golpe
+var tremor_dano := 0.0
+var rachadura := 0.0
+var texto_critico := 0.0
+var faiscas: Array = []
+var _pos_base := Vector2.ZERO
+
 
 func _ready() -> void:
+	_pos_base = position
 	som_toc = AudioStreamPlayer.new()
 	som_toc.stream = preload("res://sons/dado.wav")
-	som_toc.volume_db = -2.0
 	add_child(som_toc)
 
 	estilo_mesa = StyleBoxFlat.new()
@@ -168,6 +178,9 @@ func _lancar(velocidade: Vector2, emitir := true) -> void:
 
 func _process(delta: float) -> void:
 	tempo += delta
+	if tempo_bonus > 0.0:
+		tempo_bonus -= delta
+	_atualizar_faiscas(delta)
 	match estado:
 		Estado.REPOUSO:
 			_processar_repouso(delta)
@@ -264,6 +277,8 @@ func _alinhar() -> void:
 	await t.finished
 	ang = 0.0
 	estado = Estado.REPOUSO
+	if bonus:
+		_critico()
 	pousou.emit()
 
 
@@ -287,6 +302,70 @@ func _quicar_nas_paredes() -> void:
 	elif pos.y > maximo.y:
 		pos.y = maximo.y
 		vel.y = -absf(vel.y) * 0.7
+
+
+# O dado repetiu o número: é um CRÍTICO. O dado "leva um golpe" (clarão, rachaduras, tremor),
+# faíscas douradas voam, a mesa dá um pequeno zoom e o tempo quase para por um instante.
+func _critico() -> void:
+	tempo_bonus = 1.5
+	flash_dano = 1.0
+	rachadura = 1.0
+	tremor_dano = 1.0
+	texto_critico = 1.0
+	impacto = 1.0
+
+	var origem := pos + Vector2(0, -z)
+	for i in 38:
+		faiscas.append({
+			"p": origem,
+			"v": Vector2.from_angle(randf() * TAU) * randf_range(120.0, 380.0),
+			"t": 0.0,
+			"d": randf_range(0.6, 1.2),
+			"c": [Color(1.0, 0.9, 0.4), Color(1.0, 0.7, 0.2), Color.WHITE][randi() % 3],
+			"s": randf_range(2.5, 5.5),
+		})
+
+	var t := create_tween().set_parallel(true)
+	t.tween_property(self, "impacto", 0.0, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(self, "flash_dano", 0.0, 0.4)
+	t.tween_property(self, "tremor_dano", 0.0, 0.45)
+	t.tween_property(self, "rachadura", 0.0, 1.5).set_delay(0.3)
+	t.tween_property(self, "texto_critico", 0.0, 1.1).set_delay(0.35)
+
+	# Pequeno zoom na mesa inteira
+	var zoom := create_tween()
+	zoom.tween_method(_zoom_mesa, 1.0, 1.1, 0.07)
+	zoom.tween_method(_zoom_mesa, 1.1, 1.0, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	# Parada rápida (hit-stop): o tempo quase congela por um instante
+	Engine.time_scale = 0.08
+	get_tree().create_timer(0.1, true, false, true).timeout.connect(_fim_hit_stop)
+
+
+func _fim_hit_stop() -> void:
+	Engine.time_scale = 1.0
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
+func _zoom_mesa(fator: float) -> void:
+	scale = Vector2(fator, fator)
+	position = _pos_base - AREA.size / 2.0 * (fator - 1.0)
+
+
+func _atualizar_faiscas(delta: float) -> void:
+	var i := faiscas.size() - 1
+	while i >= 0:
+		var f: Dictionary = faiscas[i]
+		f["t"] += delta
+		if f["t"] >= f["d"]:
+			faiscas.remove_at(i)
+		else:
+			f["v"] = f["v"] * (1.0 - 2.2 * delta) + Vector2(0.0, 320.0 * delta)
+			f["p"] = f["p"] + f["v"] * delta
+		i -= 1
 
 
 # Achata o dado e deixa ele voltar ao normal (squash and stretch)
@@ -338,7 +417,8 @@ func _draw() -> void:
 
 	# Dado: quanto mais alto, maior (mais perto da "câmera")
 	var centro := pos + Vector2(0, -z)
-	var escala := esmagar * (1.0 + z / 300.0)
+	centro += Vector2(sin(tempo * 85.0), cos(tempo * 73.0)) * tremor_dano * 6.0
+	var escala := esmagar * (1.0 + z / 300.0 + impacto * 0.35)
 
 	var pontos := PackedVector2Array()
 	for p in _contorno():
@@ -370,6 +450,17 @@ func _draw() -> void:
 	fechado.append(pontos[0])
 	draw_polyline(fechado, cor.darkened(0.45), 3.0, true)
 
+	# Como se o dado levasse um golpe: clarão branco e rachaduras
+	if flash_dano > 0.0:
+		draw_colored_polygon(pontos, Color(1, 1, 1, 0.85 * flash_dano))
+	if rachadura > 0.0:
+		var trinca := Color(0.1, 0.05, 0.0, clampf(rachadura * 1.6, 0.0, 1.0))
+		draw_polyline(PackedVector2Array([
+			centro + Vector2(-4, -RAIO * 0.9).rotated(ang) * escala, centro + Vector2(3, -8).rotated(ang) * escala,
+			centro + Vector2(-5, 6).rotated(ang) * escala, centro + Vector2(6, RAIO * 0.85).rotated(ang) * escala]), trinca, 2.5)
+		draw_polyline(PackedVector2Array([
+			centro + Vector2(3, -8).rotated(ang) * escala, centro + Vector2(RAIO * 0.8, -14).rotated(ang) * escala]), trinca, 2.0)
+
 	# Número (gira junto com o dado), com contorno para ler em qualquer cor
 	var cor_texto := Color(0.08, 0.08, 0.12)
 	var cor_borda := Color(1, 1, 1, 0.55)
@@ -381,6 +472,30 @@ func _draw() -> void:
 	draw_string(fonte, Vector2(-40, 14), texto, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 40, cor_texto)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# Bônus de repetição: um anel dourado em volta do dado quando ele para
-	if bonus and estado == Estado.REPOUSO:
-		draw_arc(centro, RAIO * 1.3, 0.0, TAU, 48, COR_BONUS, 4.0, true)
+	# Crítico: o halo cresce e some, com dois anéis de choque
+	if tempo_bonus > 0.0:
+		var alpha := tempo_bonus / 1.5
+		var progresso := 1.0 - alpha
+		draw_circle(centro, RAIO * (1.5 + progresso * 0.8), Color(1.0, 0.85, 0.35, alpha * 0.3))
+		draw_arc(centro, RAIO * (1.2 + progresso * 2.4), 0.0, TAU, 56, Color(1.0, 0.92, 0.55, alpha), 2.0 + 5.0 * alpha, true)
+		draw_arc(centro, RAIO * (1.0 + progresso * 1.6), 0.0, TAU, 56, Color(1.0, 0.7, 0.2, alpha * 0.7), 2.0 + 3.0 * alpha, true)
+
+	# Faíscas douradas
+	for f in faiscas:
+		var vida: float = 1.0 - f["t"] / f["d"]
+		var cor_f: Color = f["c"]
+		cor_f.a = vida
+		var pf: Vector2 = f["p"]
+		var tam: float = f["s"] * (0.5 + 0.5 * vida)
+		draw_circle(pf, tam, cor_f)
+		draw_line(pf - Vector2(tam * 2.2, 0), pf + Vector2(tam * 2.2, 0), cor_f, 1.5)
+		draw_line(pf - Vector2(0, tam * 2.2), pf + Vector2(0, tam * 2.2), cor_f, 1.5)
+
+	# "CRÍTICO!" sobe e some
+	if texto_critico > 0.0:
+		var a := clampf(texto_critico * 1.6, 0.0, 1.0)
+		var sobe := (1.0 - texto_critico) * 26.0
+		var px := centro.x - 120.0
+		var py := centro.y - RAIO - 22.0 - sobe
+		draw_string_outline(fonte, Vector2(px, py), "CRÍTICO!", HORIZONTAL_ALIGNMENT_CENTER, 240.0, 34, 9, Color(0.45, 0.05, 0.0, a))
+		draw_string(fonte, Vector2(px, py), "CRÍTICO!", HORIZONTAL_ALIGNMENT_CENTER, 240.0, 34, Color(1.0, 0.9, 0.4, a))

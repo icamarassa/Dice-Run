@@ -35,7 +35,8 @@ const OURO_POR_NIVEL_FINAL := 6      # bônus ao fim da partida, por nível alca
 const OURO_VITORIA := 150            # bônus por zerar o jogo
 
 # ---------- Baú ----------
-const PESO_BAU := {"cobre": 40.0, "prata": 30.0, "ouro": 15.0, "item": 10.0}
+const PESO_BAU := {"cobre": 40.0, "prata": 30.0, "ouro": 12.0, "item": 12.0}
+const CHANCE_DESARMAR_MIMICO := 0.6   # quem detecta mímicos pode desarmá-los
 const PESO_MIMICO_BASE := 4.0         # a chance de mímico sobe com o nível
 const PESO_MIMICO_POR_NIVEL := 0.25
 # Quanto vale, em peças de ouro (por enquanto), cada raridade de item
@@ -243,10 +244,12 @@ var botao_status: BotaoIcone
 var dica_ui: PainelDica
 var label_hp: Label
 var label_nivel: Label
-var label_gp: Label                   # moedas no HUD (ouro, prata, cobre)
-var label_sp: Label
-var label_cp: Label
+var hud_moedas: MoedasHud             # dinheiro total no HUD (ouro, prata, cobre)
 var camada_efeitos: CanvasLayer
+var casas_nos: Array[ColorRect] = []
+var casas_usadas := {}                # casas de melhoria e de baú já aproveitadas neste nível
+var detecta_mimico := false           # Ladino: enxerga e pode desarmar mímicos
+var _congelado_visual := false
 var dica_rolar: Label
 var painel_status: PanelContainer
 var label_status: Label
@@ -286,6 +289,7 @@ func _ready() -> void:
 	_criar_aura()
 	_criar_botao_habilidade()
 	_montar_nivel()
+	hud_moedas.definir(Salvamento.ouro + ouro_run, false)
 	botao_rolar.pressed.connect(_on_botao_rolar_pressed)
 
 	timer_dica = Timer.new()
@@ -350,6 +354,8 @@ func _atualizar_dica_casa() -> void:
 
 	casa_hover = indice
 	var info := _descricao_casa(tipos_casas[indice])
+	if casas_usadas.has(indice):
+		info = ["Casa usada", "Você já aproveitou esta casa neste nível.", "", Color(0.6, 0.6, 0.68)]
 	var canto := get_canvas_transform() * Vector2(ORIGEM.x + indice * passo, ORIGEM.y)
 	dica_ui.mostrar(info[0], info[1], info[2], info[3], COR_OURO, Rect2(canto, Vector2(TAMANHO_CASA, TAMANHO_CASA)))
 
@@ -372,7 +378,7 @@ func _descricao_casa(tipo: int) -> Array:
 
 		TipoCasa.BAU:
 			var partes_bau: PackedStringArray = []
-			for premio in _premios_do_bau():
+			for premio in _premios_visiveis(_premios_do_bau()):
 				partes_bau.append("%s %d%%" % [premio["nome"], roundi(float(premio["chance"]))])
 			var media := Moedas.formatar(roundi(_valor_base_bau() * (1.0 + bonus_ouro)))
 			return ["Baú", "Roleta de prêmios:\n" + "  •  ".join(partes_bau) + "\nValor médio: cerca de %s." % media,
@@ -483,6 +489,8 @@ func _aplicar_classe_e_melhorias() -> void:
 					_somar_sorte(2.0)
 				"pes_meio":
 					passagem_mult = 0.5
+				"detecta_mimico":
+					detecta_mimico = true
 				"gelo":
 					ignora_gelo = true
 
@@ -570,7 +578,15 @@ func _atualizar_botao_habilidade() -> void:
 	var bloqueada := ocupado or jogo_terminou or escolha_ativa
 	if classe_jogador.id_habilidade == "postura_ferro":
 		var pode := postura_cargas > 0 and postura_turnos <= 0 and not bloqueada
-		botao_habilidade.atualizar(not pode, postura_cargas, pode)
+		# Número flutuante: azul = casas que faltam para recarregar; dourado = jogadas restantes da Postura
+		var sub := ""
+		var cor_sub := Color(0.6, 0.9, 1.0)
+		if postura_turnos > 0:
+			sub = "%d" % postura_turnos
+			cor_sub = Color(1.0, 0.9, 0.5)
+		elif postura_cargas < postura_max:
+			sub = "%d" % (postura_recarga - postura_progresso)
+		botao_habilidade.atualizar(not pode, postura_cargas, pode, sub, cor_sub)
 	else:
 		botao_habilidade.atualizar(bloqueada or hab_usos <= 0, hab_usos, hab_usos > 0 and not bloqueada)
 
@@ -892,26 +908,18 @@ func _criar_hud() -> void:
 	espaco.custom_minimum_size = Vector2(14, 0)
 	caixa_direita.add_child(espaco)
 
-	label_gp = _criar_moeda_hud(caixa_direita, Moedas.COR_OURO)
-	label_sp = _criar_moeda_hud(caixa_direita, Moedas.COR_PRATA)
-	label_cp = _criar_moeda_hud(caixa_direita, Moedas.COR_COBRE)
+	hud_moedas = MoedasHud.new()
+	hud_moedas.hover.connect(_on_dica_moedas)
+	caixa_direita.add_child(hud_moedas)
 
 
-# Uma moeda com seu contador (ouro, prata ou cobre) na faixa do topo
-func _criar_moeda_hud(caixa: HBoxContainer, cor: Color) -> Label:
-	var icone := BotaoIcone.new()
-	icone.configurar("moeda", cor, 30.0)
-	icone.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	caixa.add_child(icone)
-	icone.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var rotulo := _novo_label("0", 22, cor, false)
-	rotulo.add_theme_constant_override("outline_size", 5)
-	rotulo.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	rotulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	rotulo.custom_minimum_size = Vector2(34, 0)
-	caixa.add_child(rotulo)
-	return rotulo
+# Dica do dinheiro: guardado + ganho nesta partida
+func _on_dica_moedas(mostrar: bool) -> void:
+	if not mostrar:
+		dica_ui.esconder()
+		return
+	dica_ui.mostrar("Seu ouro", "Guardado: %s\nGanho nesta partida: %s" % [Moedas.formatar(Salvamento.ouro), Moedas.formatar(ouro_run)],
+		"Total: %s" % Moedas.formatar(Salvamento.ouro + ouro_run), Moedas.COR_OURO, Moedas.COR_OURO, hud_moedas.get_global_rect())
 
 
 # Fundo do jogo: degradê, estrelas e uma faixa de "chão" sob o tabuleiro
@@ -965,6 +973,10 @@ func _tema_do_nivel() -> Dictionary:
 func _atualizar_status() -> void:
 	if dado_fisico:
 		dado_fisico.lados = dado.lados
+	var congelado_agora := lentidao > 0
+	if congelado_agora != _congelado_visual:
+		_congelado_visual = congelado_agora
+		create_tween().tween_property(marcador, "color", _cor_do_marcador(), 0.3)
 	if aura:
 		aura.arthur = escudo_cargas > 0
 		aura.postura = postura_turnos > 0
@@ -1044,17 +1056,17 @@ func _aviso(texto: String, cor := COR_AVISO) -> void:
 
 
 # O "plim": o resultado sobe da mesa, acima do dado, e some
-func _plim(casas: int) -> void:
+func _plim(casas: int, detalhe := "") -> void:
 	var texto := ("%d casa" if casas == 1 else "%d casas") % casas
-	if dado.teve_bonus:
-		texto += " (bônus!)"
+	if detalhe.contains(" "):
+		texto = "%s = %s" % [detalhe, texto]      # ex.: "2 +3 = 5 casas"
 
 	var l := _novo_label(texto, 34, COR_PLIM, false)
-	l.custom_minimum_size = Vector2(260, 0)
+	l.custom_minimum_size = Vector2(420, 0)
 	l.add_theme_constant_override("outline_size", 8)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	var base := MESA_POS + dado_fisico.pos
-	l.position = base + Vector2(-130, -DadoFisico.RAIO - 70)
+	l.position = base + Vector2(-210, -DadoFisico.RAIO - 70)
 	$UI.add_child(l)
 
 	var t := l.create_tween().set_parallel(true)
@@ -1141,6 +1153,8 @@ func _somar_resist(atual: float, novo: float) -> float:
 func _receber_dano(base: int, elemento: String, nome: String, bloqueavel := true, forte := true) -> void:
 	if bloqueavel and postura_turnos > 0:
 		_aviso("A Postura de Ferro bloqueou o dano de %s!" % nome, COR_AVISO_BOM)
+		if aura:
+			aura.bloqueio()
 		# Postura Firme (melhoria): bloquear também cura
 		if hab_forca > 0 and classe_jogador and classe_jogador.id_habilidade == "postura_ferro":
 			var cura_postura := 2 * hab_forca
@@ -1153,6 +1167,8 @@ func _receber_dano(base: int, elemento: String, nome: String, bloqueavel := true
 	if bloqueavel and escudo_cargas > 0:
 		escudo_cargas -= 1
 		_aviso("A Benção do Rei Arthur bloqueou o dano de %s!" % nome, COR_AVISO_BOM)
+		if aura:
+			aura.bloqueio()
 		_atualizar_status()
 		return
 
@@ -1516,6 +1532,8 @@ func _montar_nivel() -> void:
 
 	total_casas = _calcular_total_casas()
 	tipos_casas.clear()
+	casas_nos.clear()
+	casas_usadas.clear()
 	posicao_atual = 0
 	hab_usos = hab_usos_max      # a habilidade recarrega a cada nível
 	regen_orcamento = REGEN_BASE_POR_NIVEL + REGEN_EXTRA_POR_NIVEL * nivel
@@ -1533,6 +1551,20 @@ func _calcular_total_casas() -> int:
 	var media := (dado.lados + 1) / 2.0 + dado.bonus_repeticao * 0.15
 	var turnos := TURNOS_BASE_NIVEL + floori(nivel / 6.0)
 	return clampi(ceili(media * turnos), TOTAL_CASAS_MIN, TOTAL_CASAS_MAX)
+
+
+# Casas de melhoria e de baú só funcionam UMA vez por nível; depois ficam escuras
+func _marcar_casa_usada(indice: int) -> void:
+	casas_usadas[indice] = true
+	casa_hover = -1
+	if indice < casas_nos.size():
+		create_tween().tween_property(casas_nos[indice], "modulate", Color(0.32, 0.32, 0.38), 0.4)
+
+
+func _cor_do_marcador() -> Color:
+	if lentidao > 0:
+		return cor_marcador.lerp(Color(0.7, 0.92, 1.0), 0.65)     # congelado: tom de gelo
+	return cor_marcador
 
 
 func _cor_da_casa(tipo: int) -> Color:
@@ -1554,6 +1586,7 @@ func _criar_tabuleiro() -> void:
 		casa.position = ORIGEM + Vector2(i * (TAMANHO_CASA + ESPACO), 0)
 		casa.color = _cor_da_casa(tipo)
 		tabuleiro.add_child(casa)
+		casas_nos.append(casa)
 
 		# Texto no centro da casa para diferenciar os tipos
 		var sigla := ""
@@ -1748,6 +1781,7 @@ func _transicao_de_nivel() -> void:
 
 	tela.queue_free()
 	_aviso("Você descansou: +%d PV" % descanso, COR_AVISO_BOM)
+	_efeito_cura()
 
 
 # ======================================================
@@ -1787,18 +1821,25 @@ func _on_dado_lancado() -> void:
 		dado_fisico.definir_resultado(dado.ultimo, dado.teve_bonus)
 	await dado_fisico.pousou
 
+	# A conta da jogada, mostrada aberta: dado +bônus +impulso -gelo
+	var detalhes: PackedStringArray = [str(dado.ultimo)]
+	if dado.teve_bonus:
+		detalhes.append("+%d" % dado.bonus_repeticao)
+
 	# Gelo: a jogada anda menos casas (mas sempre pelo menos 1)
 	if lentidao > 0:
 		resultado = maxi(resultado - lentidao, 1)
+		detalhes.append("-%d" % lentidao)
 		_aviso("O gelo te atrasou: -%d casa" % lentidao, COR_AVISO_MAL)
 		lentidao = 0
 	# Impulso: a jogada anda mais casas
 	if bonus_movimento > 0:
 		resultado += bonus_movimento
+		detalhes.append("+%d" % bonus_movimento)
 		_aviso("Impulso: +%d casas!" % bonus_movimento, COR_AVISO_BOM)
 		bonus_movimento = 0
 	_atualizar_status()
-	_plim(resultado)
+	_plim(resultado, " ".join(detalhes))
 
 	# Anda casa por casa
 	for i in resultado:
@@ -1899,12 +1940,20 @@ func _resolver_casa() -> void:
 		return
 
 	if tipo == TipoCasa.BAU:
-		await _abrir_bau()
-		if _checar_morte():
-			return
+		if casas_usadas.has(posicao_atual):
+			_aviso("Este baú já foi aberto.", COR_AVISO)
+		else:
+			_marcar_casa_usada(posicao_atual)
+			await _abrir_bau()
+			if _checar_morte():
+				return
 
 	if tipo == TipoCasa.BUFF:
-		await _escolher_buff()
+		if casas_usadas.has(posicao_atual):
+			_aviso("Esta casa de melhoria já foi usada.", COR_AVISO)
+		else:
+			_marcar_casa_usada(posicao_atual)
+			await _escolher_buff()
 
 	if posicao_atual == total_casas - 1:
 		if nivel >= NIVEL_MAXIMO:
@@ -1919,15 +1968,31 @@ func _abrir_bau() -> void:
 	escolha_ativa = true
 	_atualizar_botao_habilidade()
 
-	var premios := _premios_do_bau()
-	var indice := _sortear_indice_bau(premios)
-	var resultado := _resolver_premio_bau(premios[indice])
+	var todos := _premios_do_bau()
+	var indice_real := _sortear_indice_bau(todos)
+	var real: Dictionary = todos[indice_real]
+	var resultado := _resolver_premio_bau(real)
+
+	# Só quem detecta mímicos o vê na roleta. Para os outros, ele se disfarça de ouro
+	# e só se revela quando o baú abre.
+	var visiveis := _premios_visiveis(todos)
+	var id_exibido := String(real["id"])
+	if id_exibido == "mimico" and not detecta_mimico:
+		id_exibido = "ouro"
+	var indice_exibido := _indice_por_id(visiveis, id_exibido)
+
+	# Quem detecta mímicos também pode desarmá-los antes que mordam
+	if resultado["mimico"] and detecta_mimico and randf() < CHANCE_DESARMAR_MIMICO:
+		var pc := maxi(roundi(_valor_base_bau() * 0.12), 1)
+		resultado = {"cobre": pc, "texto": "Mímico desarmado! +%d pc" % pc, "cor": Moedas.COR_PRATA, "mimico": false}
 
 	var coluna := _criar_overlay(0.84)
 	coluna.add_child(_novo_label("Baú!", 44, COR_OURO, false))
+	if detecta_mimico:
+		coluna.add_child(_novo_label("Seu olhar treinado enxerga os mímicos na roleta", 16, Color(0.6, 0.9, 0.7), false))
 	var bau := BauSorteio.new()
 	coluna.add_child(bau)
-	bau.configurar(premios, indice, resultado["texto"], resultado["cor"], resultado["mimico"])
+	bau.configurar(visiveis, indice_exibido, resultado["texto"], resultado["cor"], resultado["mimico"])
 	bau.jogar()
 	await bau.terminou
 
@@ -1950,6 +2015,28 @@ func _abrir_bau() -> void:
 		ouro_run += int(resultado["cobre"])
 		_aviso("Baú: %s" % Moedas.formatar(int(resultado["cobre"])), COR_OURO)
 	_atualizar_vida()
+
+
+# O que aparece na roleta: sem o mímico, a menos que você o detecte
+func _premios_visiveis(todos: Array) -> Array:
+	if detecta_mimico:
+		return todos
+	var lista: Array = []
+	var total := 0.0
+	for p in todos:
+		if p["id"] != "mimico":
+			lista.append(p.duplicate())
+			total += p["peso"]
+	for p in lista:
+		p["chance"] = 100.0 * p["peso"] / total
+	return lista
+
+
+func _indice_por_id(lista: Array, id: String) -> int:
+	for i in lista.size():
+		if lista[i]["id"] == id:
+			return i
+	return 0
 
 
 # Valor de referência do baú neste nível, em peças de COBRE
@@ -2005,13 +2092,13 @@ func _resolver_premio_bau(premio: Dictionary) -> Dictionary:
 	var fator := randf_range(0.8, 1.2) * (1.0 + bonus_ouro)
 	match String(premio["id"]):
 		"cobre":
-			var pc := maxi(roundi(base * 0.35 * fator), 1)
+			var pc := maxi(roundi(base * 0.12 * fator), 1)
 			return {"cobre": pc, "texto": "+%d pc" % pc, "cor": Moedas.COR_COBRE, "mimico": false}
 		"prata":
-			var pp := maxi(roundi(base * 0.8 * fator / Moedas.COBRE_POR_PRATA), 1)
+			var pp := maxi(roundi(base * 0.6 * fator / Moedas.COBRE_POR_PRATA), 1)
 			return {"cobre": pp * Moedas.COBRE_POR_PRATA, "texto": "+%d pp" % pp, "cor": Moedas.COR_PRATA, "mimico": false}
 		"ouro":
-			var po := maxi(roundi(base * 2.0 * fator / Moedas.COBRE_POR_OURO), 1)
+			var po := maxi(roundi(base * 3.0 * fator / Moedas.COBRE_POR_OURO), 1)
 			return {"cobre": po * Moedas.COBRE_POR_OURO, "texto": "+%d po" % po, "cor": Moedas.COR_OURO, "mimico": false}
 		"item":
 			# Itens ainda não existem: por enquanto o item é vendido na hora
@@ -2269,10 +2356,7 @@ func _atualizar_vida() -> void:
 	var tema := _tema_do_nivel()
 	label_nivel.text = "NÍVEL %d  -  %s" % [nivel, tema["nome"]]
 	label_nivel.add_theme_color_override("font_color", tema["cor"])
-	var moedas := Moedas.partes(ouro_run)
-	label_gp.text = str(moedas.x)
-	label_sp.text = str(moedas.y)
-	label_cp.text = str(moedas.z)
+	hud_moedas.definir(Salvamento.ouro + ouro_run)
 	_atualizar_barras()
 	_atualizar_status()
 
@@ -2479,4 +2563,4 @@ func _efeito_cura() -> void:
 func _piscar() -> void:
 	marcador.color = Color.WHITE
 	var tween := create_tween()
-	tween.tween_property(marcador, "color", cor_marcador, 0.25)
+	tween.tween_property(marcador, "color", _cor_do_marcador(), 0.25)

@@ -2,9 +2,9 @@ class_name AuraMarcador
 extends Node2D
 # Efeitos visuais em volta do marcador:
 #  - anel dourado pulsante = Benção do Rei Arthur (escudo carregado)
-#  - hexágono azul = Postura de Ferro ativa
-#  - chamas = queimando | bolhas verdes = envenenado | cristais de gelo = congelado
-#  - brilho verde = cura
+#  - escudo azul na frente do marcador = Postura de Ferro ativa
+#  - chamas = queimando | bolhas verdes = envenenado | bloco de gelo = congelado
+#  - brilho verde = cura | clarão = uma proteção bloqueou um golpe
 #  - explosões de partículas quando você é atingido por uma armadilha (explodir)
 
 var arthur := false
@@ -14,6 +14,7 @@ var envenenado := false
 var congelado := false
 var tempo := 0.0
 var cura_alpha := 0.0
+var flash_bloqueio := 0.0
 var particulas: Array = []
 var _desenhou := false
 
@@ -21,8 +22,11 @@ var _desenhou := false
 func _process(delta: float) -> void:
 	tempo += delta
 	_atualizar_particulas(delta)
+	# Enquanto congelado, flocos de neve cristalizados sobem devagar
+	if congelado and randf() < delta * 14.0:
+		_gerar_floco()
 	var ativa := arthur or postura or queimando or envenenado or congelado \
-		or cura_alpha > 0.0 or not particulas.is_empty()
+		or cura_alpha > 0.0 or flash_bloqueio > 0.0 or not particulas.is_empty()
 	if ativa or _desenhou:
 		queue_redraw()
 	_desenhou = ativa
@@ -42,13 +46,30 @@ func _atualizar_particulas(delta: float) -> void:
 		i -= 1
 
 
+func _gerar_floco() -> void:
+	particulas.append({
+		"p": Vector2(randf_range(-26.0, 26.0), randf_range(-6.0, 26.0)),
+		"v": Vector2(randf_range(-10.0, 10.0), randf_range(-48.0, -16.0)),
+		"g": 0.0, "t": 0.0, "d": randf_range(0.9, 1.5),
+		"c": [Color(0.85, 0.97, 1.0), Color.WHITE, Color(0.6, 0.85, 1.0)][randi() % 3],
+		"s": randf_range(3.0, 6.0), "f": "cristal", "r": randf() * TAU, "w": randf_range(-3.0, 3.0),
+	})
+
+
 # Chame quando o jogador recuperar vida
 func brilho_cura() -> void:
 	cura_alpha = 1.0
 	create_tween().tween_property(self, "cura_alpha", 0.0, 0.9).set_trans(Tween.TRANS_SINE)
 
 
-# Explosão de partículas: "fogo", "veneno", "gelo", "espinhos" ou "poeira"
+# Chame quando o escudo (Postura de Ferro ou Benção do Arthur) bloquear um golpe
+func bloqueio() -> void:
+	flash_bloqueio = 1.0
+	create_tween().tween_property(self, "flash_bloqueio", 0.0, 0.5).set_trans(Tween.TRANS_QUAD)
+	explodir("escudo")
+
+
+# Explosão de partículas: "fogo", "veneno", "gelo", "espinhos", "escudo" ou "poeira"
 func explodir(tipo: String) -> void:
 	var qtd := 18
 	var cores: Array = [Color.WHITE]
@@ -75,12 +96,15 @@ func explodir(tipo: String) -> void:
 			gravidade = 150.0
 			vida_max = 1.1
 		"gelo":
-			qtd = 22
-			cores = [Color(0.85, 0.97, 1.0), Color(0.5, 0.8, 1.0), Color.WHITE]
-			vel_max = 180.0
-			gravidade = 90.0
+			qtd = 46
+			cores = [Color(0.85, 0.97, 1.0), Color(0.5, 0.8, 1.0), Color.WHITE, Color(0.7, 0.9, 1.0)]
+			vel_min = 60.0
+			vel_max = 230.0
+			gravidade = 80.0
+			vida_min = 0.7
+			vida_max = 1.3
 			tam_min = 4.0
-			tam_max = 9.0
+			tam_max = 12.0
 			forma = "cristal"
 		"espinhos":
 			qtd = 14
@@ -90,6 +114,15 @@ func explodir(tipo: String) -> void:
 			gravidade = 320.0
 			vida_min = 0.3
 			vida_max = 0.5
+			forma = "faisca"
+		"escudo":
+			qtd = 18
+			cores = [Color(0.75, 0.88, 1.0), Color.WHITE, Color(1.0, 0.9, 0.5)]
+			vel_min = 90.0
+			vel_max = 240.0
+			gravidade = 180.0
+			vida_min = 0.3
+			vida_max = 0.6
 			forma = "faisca"
 		"poeira":
 			qtd = 20
@@ -130,15 +163,11 @@ func _draw() -> void:
 	if arthur:
 		draw_circle(Vector2.ZERO, 30.0, Color(1.0, 0.85, 0.3, 0.10 + 0.08 * pulso))
 		draw_arc(Vector2.ZERO, 30.0 + 2.0 * pulso, 0.0, TAU, 48, Color(1.0, 0.85, 0.3, 0.95), 3.0, true)
+		if flash_bloqueio > 0.0:
+			draw_arc(Vector2.ZERO, 30.0 + 12.0 * (1.0 - flash_bloqueio), 0.0, TAU, 48, Color(1, 1, 0.8, flash_bloqueio), 6.0, true)
 
 	if postura:
-		var pontos := PackedVector2Array()
-		for i in 6:
-			pontos.append(Vector2.from_angle(-PI / 2.0 + i * TAU / 6.0) * (38.0 + pulso))
-		var fechado := pontos.duplicate()
-		fechado.append(pontos[0])
-		draw_colored_polygon(pontos, Color(0.55, 0.72, 1.0, 0.14))
-		draw_polyline(fechado, Color(0.65, 0.8, 1.0, 0.95), 4.0, true)
+		_desenhar_escudo(pulso)
 
 	# ---- Efeitos que duram enquanto o status durar ----
 	if queimando:
@@ -161,21 +190,9 @@ func _draw() -> void:
 			draw_arc(Vector2(x, y), raio, 0.0, TAU, 12, Color(0.8, 1.0, 0.5, 0.85 * (1.0 - fase)), 1.5)
 
 	if congelado:
-		draw_circle(Vector2.ZERO, 28.0, Color(0.55, 0.85, 1.0, 0.16))
-		draw_arc(Vector2.ZERO, 28.0, 0.0, TAU, 40, Color(0.75, 0.93, 1.0, 0.85), 3.0, true)
-		for i in 6:
-			var ang := i * TAU / 6.0 + 0.3
-			var centro := Vector2.from_angle(ang) * 29.0
-			var pts := PackedVector2Array([
-				centro + Vector2(0, -7).rotated(ang), centro + Vector2(3.5, 0).rotated(ang),
-				centro + Vector2(0, 7).rotated(ang), centro + Vector2(-3.5, 0).rotated(ang)])
-			draw_colored_polygon(pts, Color(0.85, 0.97, 1.0, 0.95))
-		# um brilho que passeia pelo gelo
-		var brilho := Vector2.from_angle(tempo * 2.0) * 20.0
-		draw_line(brilho + Vector2(-4, 0), brilho + Vector2(4, 0), Color(1, 1, 1, 0.9), 2.0)
-		draw_line(brilho + Vector2(0, -4), brilho + Vector2(0, 4), Color(1, 1, 1, 0.9), 2.0)
+		_desenhar_gelo(pulso)
 
-	# ---- Partículas de impacto ----
+	# ---- Partículas ----
 	for p in particulas:
 		var vida: float = 1.0 - p["t"] / p["d"]
 		var cor: Color = p["c"]
@@ -193,3 +210,76 @@ func _draw() -> void:
 				draw_line(pos, pos - dir * 7.0, cor, 2.0)
 			_:
 				draw_circle(pos, tam * (0.4 + 0.6 * vida), cor)
+
+
+# Um escudo de verdade (heráldico) na frente do marcador
+func _desenhar_escudo(pulso: float) -> void:
+	draw_circle(Vector2.ZERO, 31.0, Color(0.55, 0.72, 1.0, 0.09 + 0.04 * pulso))
+
+	var escala := 25.0 + 1.5 * pulso
+	var centro := Vector2(15.0, 1.0)
+	var forma := [[-0.95, -0.85], [0.95, -0.85], [0.95, 0.05], [0.0, 1.0], [-0.95, 0.05]]
+	var pontos := PackedVector2Array()
+	var miolo := PackedVector2Array()
+	for p in forma:
+		pontos.append(centro + Vector2(p[0], p[1]) * escala)
+		miolo.append(centro + Vector2(p[0], p[1] + 0.02) * escala * 0.7)
+
+	draw_colored_polygon(pontos, Color(0.28, 0.47, 0.82, 0.78))
+	draw_colored_polygon(miolo, Color(0.5, 0.72, 1.0, 0.7))
+
+	# Emblema: uma cruz clara no meio
+	var cruz := Color(0.95, 0.98, 1.0, 0.95)
+	draw_line(centro + Vector2(0.0, -0.5) * escala, centro + Vector2(0.0, 0.62) * escala, cruz, 2.8)
+	draw_line(centro + Vector2(-0.46, -0.08) * escala, centro + Vector2(0.46, -0.08) * escala, cruz, 2.8)
+
+	# Brilho metálico que passeia pelo escudo
+	var varrer := fmod(tempo * 0.8, 1.7) - 0.35
+	var bx := centro.x + (varrer * 2.0 - 1.0) * escala * 0.9
+	if absf(bx - centro.x) < escala * 0.8:
+		draw_line(Vector2(bx - 4.0, centro.y - escala * 0.7), Vector2(bx + 4.0, centro.y + escala * 0.6), Color(1, 1, 1, 0.35), 5.0)
+
+	# Borda grossa
+	var borda := pontos.duplicate()
+	borda.append(pontos[0])
+	draw_polyline(borda, Color(0.88, 0.95, 1.0, 0.98), 3.5, true)
+
+	if flash_bloqueio > 0.0:
+		draw_colored_polygon(pontos, Color(1, 1, 1, 0.65 * flash_bloqueio))
+
+
+# Um bloco de gelo em volta do marcador, com facetas, rachaduras e brilhos
+func _desenhar_gelo(pulso: float) -> void:
+	var m := 28.0
+	var bloco := PackedVector2Array([
+		Vector2(-m, -m + 5.0), Vector2(-m + 5.0, -m), Vector2(m - 5.0, -m), Vector2(m, -m + 5.0),
+		Vector2(m, m - 5.0), Vector2(m - 5.0, m), Vector2(-m + 5.0, m), Vector2(-m, m - 5.0)])
+
+	draw_colored_polygon(bloco, Color(0.55, 0.82, 1.0, 0.42))
+	# Faceta clara (canto superior esquerdo) e faceta escura (canto inferior direito)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-m, -m + 5.0), Vector2(-m + 5.0, -m), Vector2(m - 16.0, -m), Vector2(-m, m - 18.0)]), Color(1, 1, 1, 0.26))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(m, -m + 18.0), Vector2(m, m - 5.0), Vector2(m - 5.0, m), Vector2(-m + 18.0, m)]), Color(0.2, 0.45, 0.8, 0.22))
+
+	# Rachaduras
+	var rachadura := Color(1, 1, 1, 0.6)
+	draw_polyline(PackedVector2Array([Vector2(-10, -m + 2.0), Vector2(-4, -9), Vector2(5, -2), Vector2(2, 10), Vector2(11, m - 3.0)]), rachadura, 1.6)
+	draw_polyline(PackedVector2Array([Vector2(5, -2), Vector2(16, -6), Vector2(m - 2.0, -10)]), rachadura, 1.4)
+
+	# Pontas de gelo penduradas no topo
+	for i in 4:
+		var x := -18.0 + i * 12.0
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(x - 4.0, -m), Vector2(x + 4.0, -m), Vector2(x, -m - 8.0 - 3.0 * (i % 2))]), Color(0.85, 0.97, 1.0, 0.95))
+
+	var borda := bloco.duplicate()
+	borda.append(bloco[0])
+	draw_polyline(borda, Color(0.88, 0.98, 1.0, 0.98), 3.0, true)
+
+	# Brilho que passeia e cintilações
+	var brilho := Vector2.from_angle(tempo * 2.0) * 19.0
+	draw_line(brilho + Vector2(-5, 0), brilho + Vector2(5, 0), Color(1, 1, 1, 0.95), 2.0)
+	draw_line(brilho + Vector2(0, -5), brilho + Vector2(0, 5), Color(1, 1, 1, 0.95), 2.0)
+	var outro := Vector2.from_angle(tempo * 1.3 + 2.0) * 22.0
+	draw_circle(outro, 2.0 + 1.5 * pulso, Color(1, 1, 1, 0.8))

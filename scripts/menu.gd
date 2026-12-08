@@ -7,7 +7,7 @@ const COR_FUNDO_BASE := Color(0.03, 0.02, 0.07)
 const COR_OURO := Color(1.0, 0.85, 0.3)
 
 var centro: CenterContainer
-var label_ouro: Label
+var label_ouro: MoedasHud
 var aba_atual := ""             # "" = melhorias gerais; senão, id da classe
 var rolagem_atual: ScrollContainer
 var scroll_guardado := 0
@@ -30,10 +30,11 @@ func _ready() -> void:
 	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(centro)
 
-	label_ouro = Estilo.novo_label("", 26, COR_OURO, false)
-	label_ouro.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	label_ouro.custom_minimum_size = Vector2(320, 0)
+	# O dinheiro aparece em todas as telas do menu (inclusive na árvore de melhorias)
+	label_ouro = MoedasHud.new()
+	label_ouro.z_index = 20
 	label_ouro.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	label_ouro.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	add_child(label_ouro)
 
 	dica_flutuante = PainelDica.new()
@@ -99,7 +100,7 @@ func _limpar() -> VBoxContainer:
 	centro.add_child(coluna)
 	coluna.create_tween().tween_property(coluna, "modulate:a", 1.0, 0.2)
 
-	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
+	label_ouro.definir(Salvamento.ouro, false)
 	return coluna
 
 
@@ -144,6 +145,10 @@ func _mostrar_principal() -> void:
 	var jogar := _botao("JOGAR")
 	jogar.pressed.connect(_mostrar_classes)
 	c.add_child(jogar)
+
+	var historia := _botao("MODO HISTÓRIA (em breve)", Vector2(340, 58), false)
+	historia.disabled = true
+	c.add_child(historia)
 
 	var melhorias := _botao("MELHORIAS", Vector2(340, 58), false)
 	melhorias.pressed.connect(_abrir_melhorias)
@@ -195,7 +200,7 @@ func _card_classe(classe: ClasseJogador) -> Button:
 	var cor := classe.cor if liberada else Color(0.5, 0.5, 0.56)
 
 	var card := Button.new()
-	card.custom_minimum_size = Vector2(280, 440)
+	card.custom_minimum_size = Vector2(280, 400)
 	card.focus_mode = Control.FOCUS_NONE
 	card.add_theme_stylebox_override("normal", Estilo.estilo_card(cor, false))
 	card.add_theme_stylebox_override("hover", Estilo.estilo_card(cor, true, 5, 22))
@@ -205,7 +210,7 @@ func _card_classe(classe: ClasseJogador) -> Button:
 	var caixa := VBoxContainer.new()
 	caixa.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
 	caixa.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	caixa.add_theme_constant_override("separation", 10)
+	caixa.add_theme_constant_override("separation", 12)
 	card.add_child(caixa)
 
 	caixa.add_child(Estilo.novo_label(classe.nome.to_upper(), 30, cor))
@@ -216,8 +221,14 @@ func _card_classe(classe: ClasseJogador) -> Button:
 		atributos += "\nResist. veneno %d%%   fogo %d%%" % [roundi(classe.resist_veneno * 100.0), roundi(classe.resist_fogo * 100.0)]
 	caixa.add_child(Estilo.novo_label(atributos, 15, Color.WHITE))
 
-	caixa.add_child(Estilo.novo_label(classe.passiva_descricao, 15, Color(0.6, 0.9, 0.7)))
-	caixa.add_child(Estilo.novo_label("%s\n%s" % [classe.nome_habilidade, classe.descricao_habilidade], 15, COR_OURO))
+	# Passiva(s) e habilidade: só o título aparece; a descrição surge ao passar o mouse
+	if classe.passiva_descricao != "":
+		var varias := "," in classe.passiva
+		caixa.add_child(_zona_info("PASSIVAS" if varias else "PASSIVA", "", Color(0.6, 0.9, 0.7),
+			"Passivas" if varias else "Passiva", classe.passiva_descricao))
+	caixa.add_child(_zona_info("HABILIDADE", classe.nome_habilidade, COR_OURO,
+		classe.nome_habilidade, classe.descricao_habilidade))
+	caixa.add_child(Estilo.novo_label("Passe o mouse para ver os detalhes", 12, Color(0.6, 0.6, 0.72), false))
 
 	# Empurra o rodapé para baixo
 	var mola := Control.new()
@@ -230,6 +241,24 @@ func _card_classe(classe: ClasseJogador) -> Button:
 	else:
 		caixa.add_child(Estilo.novo_label("BLOQUEADA\nDesbloquear: %s" % Moedas.formatar(Moedas.em_cobre(classe.custo_desbloqueio)), 18, Color(0.85, 0.85, 0.9), false))
 	return card
+
+
+# Uma linha de título que mostra uma caixinha de descrição quando o mouse passa por cima
+func _zona_info(rotulo: String, nome: String, cor: Color, titulo_dica: String, corpo_dica: String) -> Label:
+	var texto := rotulo if nome == "" else "%s: %s" % [rotulo, nome]
+	var l := Estilo.novo_label(texto, 17, cor, false)
+	l.mouse_filter = Control.MOUSE_FILTER_PASS        # recebe o "passar o mouse" sem bloquear o clique no card
+	l.mouse_entered.connect(_mostrar_dica_classe.bind(l, titulo_dica, corpo_dica, cor))
+	l.mouse_exited.connect(_esconder_dica_classe)
+	return l
+
+
+func _mostrar_dica_classe(no: Control, titulo_dica: String, corpo_dica: String, cor: Color) -> void:
+	dica_flutuante.mostrar(titulo_dica, corpo_dica, "", cor, COR_OURO, no.get_global_rect())
+
+
+func _esconder_dica_classe() -> void:
+	dica_flutuante.esconder()
 
 
 func _on_classe_clicada(classe: ClasseJogador) -> void:
@@ -322,7 +351,7 @@ func _nivel_que_revela(m: Melhoria) -> int:
 
 
 func _on_compra_realizada(_m: Melhoria) -> void:
-	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
+	label_ouro.definir(Salvamento.ouro, true)
 
 
 func _adicionar_aba(abas: HBoxContainer, texto: String, id_classe: String) -> void:
@@ -506,9 +535,9 @@ func _on_dificuldade(valor: float, rotulo: Label) -> void:
 func _on_dar_ouro() -> void:
 	Salvamento.ouro += Moedas.em_cobre(500)
 	Salvamento.salvar()
-	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
+	label_ouro.definir(Salvamento.ouro, true)
 
 
 func _on_apagar_progresso() -> void:
 	Salvamento.resetar_progresso()
-	label_ouro.text = "Ouro: %s" % Moedas.formatar(Salvamento.ouro)
+	label_ouro.definir(Salvamento.ouro, false)
